@@ -53,11 +53,11 @@ footer{padding:16px 0 32px}details{max-width:88ch}p{margin:9px 0}
 <div class="muted" id="recipeNote"></div></section>
 <section>
 <div class="row"><h2>План стройки</h2><div id="info"></div></div>
-<div class="tools" id="tools"><button data-filter="all">Всё</button><button data-filter="raw">Добыча</button><button data-filter="wide">В несколько полос</button><button data-filter="remote">Ноктис</button><input id="find" type="search" placeholder="Изделие или станок" aria-label="Поиск по плану"><button id="csv">Скачать CSV</button></div>
-<div class="scroll"><table><thead><tr><th>Выход</th><th>Участок</th><th>Механизм</th><th>Шт.</th><th>Ед./мин</th><th>Ленты</th><th>Трубы</th><th>U/s</th></tr></thead><tbody id="body"></tbody></table></div>
+<div class="tools" id="tools"><button data-filter="all">Всё</button><button data-filter="raw">Добыча</button><button data-filter="wide">В несколько полос</button><button data-filter="remote">Ноктис</button><input id="find" type="search" placeholder="Название или код" aria-label="Поиск по плану"><button id="csv">Скачать CSV</button></div>
+<div class="scroll"><table><thead><tr><th>Выход</th><th>Участок</th><th>Механизм</th><th>Код</th><th>Шт.</th><th>Ед./мин</th><th>Ленты</th><th>Трубы</th><th>U/s</th></tr></thead><tbody id="body"></tbody></table></div>
 </section>
 <details><summary>Как читать план и где его границы</summary>
-<p>Расчёт стационарного производства для будущего мода. Источники и станки работают с запасом на пики. Потоки усреднены, числа машин округлены вверх отдельно для каждого рецепта. Запасы и пусковые затраты в нагрузку не входят.</p>
+<p>Проектный расчёт для полной версии. В альфе средние склады с кодами обмениваются полуфабрикатами через общий виртуальный запас. Магистрали и рейсы из этого плана в ней строить не обязательно. Источники и станки работают с запасом на пики. Потоки усреднены, числа машин округлены вверх отдельно для каждого рецепта. Запасы и пусковые затраты в нагрузку не входят.</p>
 <p>Для каждого товара считаем параллельные выходные магистрали без ответвлений, опор и подъёмников. Ширина трубы — 120 ед./мин. На Ноктисе есть собственная ТЭЦ. Порт учитывает поток груза, а не мгновенную передачу между планетами.</p>
 <p>В первых пяти главах параметры заказа и тип генерации заданы сценарием. В шестой меняйте масштаб и источник энергии. Справочник открыт полностью, даже если рецепт ещё недоступен. CSV повторяет текущую выборку.</p>
 </details><footer>Industrial Frontier · Проектный баланс. Все данные внутри файла. Подключение к игре не требуется.</footer>
@@ -108,9 +108,9 @@ function diagram(){
  const item=(id,count)=>'<button class="item" data-id="'+id+'">'+recipes[id].name+'<b>× '+count+'</b></button>';
  $("inlet").innerHTML=Object.entries(r.inputs).map(([k,v])=>item(k,v)).join("")||(r.kind==="raw"?"Местное сырьё":"Солнце и ветер");
  $("outlet").innerHTML=uses.map(q=>item(q.id,q.inputs[r.id])).join("")||(r.kind==="grid"?"Электросеть":r.id==="sealed"?"Вывоз остатков":"Корпоративный заказ");
- $("middle").innerHTML="<small>"+data.machines[r.m]+" · эпоха "+r.age+"</small><strong>"+r.name+"</strong>"+(r.kind==="grid"?"Собственный расход":r.out+" ед. за "+r.sec+" с")+" · "+r.w+" U/s";
+ $("middle").innerHTML="<small>"+data.machines[r.m]+" · код "+r.code+"</small><strong>"+r.name+"</strong>"+(r.kind==="grid"?"Собственный расход":r.out+" ед. за "+r.sec+" с")+" · "+r.w+" U/s";
  const rows=plan.rows.filter(x=>x.id===r.id);
- $("recipeNote").textContent=(rows.length?rows.map(x=>loc[x.loc]+" · "+x.n+" шт."+(r.kind==="grid"?"":" · "+num(x.qty)+" ед./мин")).join(" / "):"В выбранной схеме не используется")+". Слева — вход на цикл, справа — расход на цикл получателя. Нажмите на деталь, чтобы открыть её рецепт.";
+ $("recipeNote").textContent=(rows.length?rows.map(x=>loc[x.loc]+" · "+x.n+" шт."+(r.kind==="grid"?"":" · "+num(x.qty)+" ед./мин")).join(" / "):"В выбранной схеме не используется")+". Рецепт на складе — один рабочий светильник, один прожектор и "+[...r.code].map((n,i)=>["малых батарей","солнечных панелей","ветряков","генераторов"][i]+" × "+n).join(", ")+". Слева вход на цикл, справа расход у получателя.";
 }
 function openRecipe(id){$("pick").value=id;diagram()}
 $("diagram").onclick=e=>{const b=e.target.closest("[data-id]");if(b) openRecipe(b.dataset.id)};
@@ -118,14 +118,14 @@ $("pick").onchange=diagram;
 $("reset").onclick=()=>openRecipe(data.chapters[age-1].goal);
 function cells(x){
  const r=recipes[x.id];
- return [r.name,loc[x.loc],data.machines[r.m],x.n,r.kind==="grid"?"—":num(x.qty),x.b||"—",x.p||"—",x.w];
+ return [r.name,loc[x.loc],data.machines[r.m],r.code,x.n,r.kind==="grid"?"—":num(x.qty),x.b||"—",x.p||"—",x.w];
 }
 function table(){
  const term=$("find").value.trim().toLowerCase();
  for(const b of document.querySelectorAll("[data-filter]"))b.setAttribute("aria-pressed",filter===b.dataset.filter);
- visible=plan.rows.filter(x=>(filter==="all"||filter==="raw"&&recipes[x.id].kind==="raw"||filter==="wide"&&x.b>1||filter==="remote"&&["remote","backup"].includes(x.loc))&&cells(x).slice(0,3).join(" ").toLowerCase().includes(term));
+ visible=plan.rows.filter(x=>(filter==="all"||filter==="raw"&&recipes[x.id].kind==="raw"||filter==="wide"&&x.b>1||filter==="remote"&&["remote","backup"].includes(x.loc))&&cells(x).slice(0,4).join(" ").toLowerCase().includes(term));
  $("csv").disabled=!visible.length;
- $("body").innerHTML=visible.map(x=>"<tr>"+cells(x).map((t,i)=>'<td'+(i===5&&x.b>1?' class="alert"':'')+'>'+(i?t:'<button data-id="'+x.id+'">'+t+'</button>')+"</td>").join("")+"</tr>").join("")||'<tr><td colspan="8">Нет строк для этой выборки. Измените фильтр или поиск.</td></tr>';
+ $("body").innerHTML=visible.map(x=>"<tr>"+cells(x).map((t,i)=>'<td'+(i===6&&x.b>1?' class="alert"':'')+'>'+(i?t:'<button data-id="'+x.id+'">'+t+'</button>')+"</td>").join("")+"</tr>").join("")||'<tr><td colspan="9">Нет строк для этой выборки. Измените фильтр или поиск.</td></tr>';
 }
 $("body").onclick=e=>{if(e.target.dataset.id){openRecipe(e.target.dataset.id);$("route").scrollIntoView({block:"start"})}};
 $("tools").onclick=e=>{if(e.target.dataset.filter){filter=e.target.dataset.filter;table()}};

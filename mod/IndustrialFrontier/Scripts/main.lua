@@ -3,8 +3,11 @@ local dir=debug.getinfo(1,"S").source:sub(2):match("(.*[/\\])")
 local function module(file) return dofile(dir..file..".lua") end
 local A,R,V=module("astro"),module("routes"),module("visuals")
 local cfg=module("settings")
+local H,B=module("industry"),module("building")
+local buildings={}
+local factory
 local queues,locks,view={},{},{}
-local lastWorld,lastCount,lastTrade
+local lastWorld,lastCount,lastTrade,lastScan
 local function run()
   local game=StaticFindObject("/Script/Engine.Default__GameplayStatics")
   local instance=FindFirstOf("GameInstance")
@@ -20,17 +23,26 @@ local function run()
   local worldId=world:GetAddress()
   if worldId~=lastWorld then
     if not A.init() then return end
+    H.stop(factory)
+    factory=auth and cfg.production and H.new(dir,cfg) or nil
     queues,locks,view={},{},{}
-    lastWorld=worldId; lastCount=nil; lastTrade=-10
+    buildings={}
+    lastWorld=worldId; lastCount=nil; lastTrade=-10;lastScan=-10
     print("[IF] World ready. Authority="..tostring(auth).."\n")
   end
   local now=game:GetTimeSeconds(context)
+  if not auth then
+    if cfg.quality==0 and not cfg.structures then return end
+    local interval=cfg.quality==0 and 0.5 or cfg.quality==1 and 0.25 or 0
+    if now>=lastScan and now-lastScan<interval then return end
+    lastScan=now
+  end
   local ports={}
   local cranes,trade=false,false
   local racks=FindAllOf("Storage_Medium_C") or {}
   if #racks>cfg.maxRacks then
     if lastCount~=-1 then print("[IF] Rack budget exceeded. Automation paused.\n") end
-    queues={};V.clear(view);lastCount=-1
+    H.stop(factory);queues={};V.clear(view);B.update(buildings,world,{});lastCount=-1
     return
   end
   for _,rack in ipairs(racks) do
@@ -43,12 +55,15 @@ local function run()
       end
     end
   end
+  if cfg.structures then B.update(buildings,world,ports) end
+  if not auth and cfg.quality==0 then return end
+  if factory then H.tick(factory,ports,now) end
   if cranes and cfg.cranes then A.cranes(ports,R) end
   if auth and cfg.trade and now-lastTrade>=1 then
     if trade then A.trade(ports,locks,now,R) else locks={} end
     lastTrade=now
   end
-  local links=R.match(ports,cfg.range*100)
+  local links=R.match(ports,cfg.range*100,cfg.priced)
   local keep={}
   for _,l in ipairs(links) do
     if auth then
@@ -81,6 +96,7 @@ handle=LoopInGameThreadWithDelay(100,function()
   failures=failures+1
   if failures==1 then print("[IF] Tick failed: "..tostring(msg).."\n") end
   if failures>=3 then
+    pcall(H.stop,factory)
     pcall(V.clear,view)
     print("[IF] Paused after repeated errors.\n")
     CancelDelayedAction(handle)

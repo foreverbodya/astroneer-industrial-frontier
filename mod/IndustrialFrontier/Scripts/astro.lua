@@ -17,7 +17,7 @@ function A.port(rack)
   if not valid(parent) or not name(parent:GetClass()):match("^Platform_") then return end
   local comp=rack:GetComponentByClass(A.cls)
   if not valid(comp) then return end
-  local lights,beacons,lamps=0,0,0
+  local lights,beacons,lamps,battery,wind,gas,boost,other=0,0,0,0,0,0,0,0
   local p={id=name(rack),actor=rack,pos=vec(rack:K2_GetActorLocation()),up=vec(rack:GetActorUpVector()),items={},mode="belt"}
   local slots=comp.Slots
   for i=1,#slots do
@@ -30,11 +30,21 @@ function A.port(rack)
         if typ=="WorkLight_C" then lights=lights+1
         elseif typ=="FloodLight_BP_C" then beacons=beacons+1
         elseif typ=="Solar_Small_C" then lamps=lamps+1
+        elseif typ=="Battery_C" then battery=battery+1
+        elseif typ=="Small_Wind_C" then wind=wind+1
+        elseif typ=="Generator_Small_C" then gas=gas+1
+        elseif typ=="Smelter_Small_C" then boost=boost+1
         elseif typ:match("^ResourceNugget") and not A.tools:IsSlotReserved(ref) then
           p.items[#p.items+1]={id=name(item),ref=ref,item=item}
+        else other=other+1
         end
       elseif not p.empty and not A.tools:IsSlotReserved(ref) then p.empty=ref end
     end
+  end
+  if lights==1 and beacons==1 and #p.items==0 and other==0 and boost<=1 then
+    p.role="plant";p.mode="plant";p.units=boost+1
+    p.code=("%d%d%d%d"):format(battery,lamps,wind,gas)
+    return p
   end
   if lights==2 and beacons==2 and lamps==0 then p.role="trade"; p.mode="trade"; return p end
   if lights>=2 and lights<=4 and beacons==0 then p.role="out";p.tier=lights-1
@@ -42,6 +52,7 @@ function A.port(rack)
   else return end
   if lamps==1 then p.mode="crane"; p.items={};p.empty=nil
   elseif lamps>1 then return end
+  p.supports=({gas,wind,battery})[p.tier]
   return p
 end
 function A.move(id,l)

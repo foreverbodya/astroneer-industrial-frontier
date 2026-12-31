@@ -49,3 +49,15 @@ for tier=1,3 do
   assert(#t.items+#s.items==#data)
 end
 print("OK: live route pairing, jam, pickup, relocation, uncertain outcome, all three tiers")
+assert(R.supports(500)==0 and R.supports(501)==1 and R.supports(750)==1 and R.supports(751)==2)
+for tier=1,3 do
+  s,t=port("a","out",0,tier),port("b","in",2000,tier)
+  s.supports,t.supports=3,2
+  assert(#R.match({s,t},2000,true)==0)
+  t.supports=3
+  assert(#R.match({s,t},2000,true)==1)
+  s.supports,t.supports=0,0
+  s.mode,t.mode="crane","crane"
+  assert(#R.match({s,t},2000,true)==1)
+end
+print("OK: installed extensions on either end, all tiers, no crane surcharge")

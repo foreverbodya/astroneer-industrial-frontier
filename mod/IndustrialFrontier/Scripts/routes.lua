@@ -5,7 +5,11 @@ function R.distance(a,b)
   return math.sqrt((a.X-b.X)^2+(a.Y-b.Y)^2+(a.Z-b.Z)^2)
 end
 -- Ambiguous pairings are invalid. Never redirect a pending item to a new endpoint.
-function R.match(ports,range)
+function R.supports(cm)
+  -- The end markers include the first 5 m. Round to a centimetre to absorb replication jitter.
+  return math.max(0,math.ceil((math.floor(cm+0.5)-500)/250))
+end
+function R.match(ports,range,priced)
   local links,degree={},{}
   for _,s in ipairs(ports) do
     if s.role=="out" then
@@ -23,7 +27,11 @@ function R.match(ports,range)
   end
   local result={}
   for _,l in ipairs(links) do
-    if degree[l.s.id]==1 and degree[l.t.id]==1 then result[#result+1]=l end
+    if degree[l.s.id]==1 and degree[l.t.id]==1 then
+      local need=priced and l.s.mode=="belt" and R.supports(l.len) or 0
+      local installed=(l.s.supports or 0)+(l.t.supports or 0)
+      if installed>=need then result[#result+1]=l end
+    end
   end
   table.sort(result,function(a,b) return a.key<b.key end)
   return result
