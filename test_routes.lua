@@ -1,0 +1,51 @@
+local R=dofile("mod/IndustrialFrontier/Scripts/routes.lua")
+local function port(id,role,x,tier,mode)
+  return {id=id,role=role,pos={X=x,Y=0,Z=0},items={},tier=tier or 1,mode=mode or "belt"}
+end
+local s,t=port("a","out",0),port("b","in",400)
+local function links(other) return R.match({s,t,other},2000) end
+assert(#links()==1)
+assert(#links(port("c","out",120))==0)
+assert(#links(port("d","in",240))==0)
+assert(#links(port("d","in",240,2))==1)
+assert(#links(port("d","in",240,1,"crane"))==1)
+local l=links()[1]
+local q={}
+local function move(id,link)
+  assert(link.t.empty)
+  local x=table.remove(link.s.items,1)
+  assert(x.id==id)
+  table.insert(link.t.items,x)
+  return true
+end
+s.items={{id="one"},{id="two"}}
+assert(R.step(q,l,0,move)=="moving")
+assert(R.step(q,l,1,move)=="moving")
+assert(R.step(q,l,2,move)=="full" and #s.items==2)
+t.empty=true
+assert(R.step(q,l,2.1,move)=="delivered" and #t.items==1)
+s.items={}
+assert(R.step(q,l,3,move)=="idle")
+s.items={{id="three"}}
+assert(R.step(q,l,4,move)=="moving")
+t.pos={X=500,Y=0,Z=0}
+l=links()[1]
+assert(R.step(q,l,6,move)=="moving")
+assert(R.step(q,l,8.5,function()return "uncertain" end)=="fault")
+assert(R.step(q,l,10,move)=="fault" and #t.items==1 and #s.items==1)
+for tier=1,3 do
+  s,t=port("a","out",0,tier),port("b","in",100,tier)
+  t.empty=true
+  q={};l=links()[1]
+  local data={}
+  for i=1,800 do
+    while #s.items<4 do
+      data[#data+1]=#data+1
+      s.items[#s.items+1]={id=#data}
+    end
+    R.step(q,l,i/10,move)
+  end
+  for i,it in ipairs(t.items) do assert(i==it.id) end
+  assert(#t.items+#s.items==#data)
+end
+print("OK: live route pairing, jam, pickup, relocation, uncertain outcome, all three tiers")
