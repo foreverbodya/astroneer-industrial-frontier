@@ -7,6 +7,10 @@ local H,B=module("industry"),module("building")
 local buildings={}
 local factory
 local queues,locks,view={},{},{}
+local paths={}
+local function report(key,reason)
+  print("[IF] Path "..key.." "..reason.."\n")
+end
 local lastWorld,lastCount,lastTrade,lastScan
 local handle,failures,animation
 local function animate()
@@ -44,6 +48,7 @@ local function run()
     V.clear(view)
     factory=auth and cfg.production and H.new(dir,cfg) or nil
     queues,locks,view={},{},{}
+    paths={}
     buildings={}
     lastWorld=worldId; lastCount=nil; lastTrade=-10;lastScan=-10
     print("[IF] World ready. Authority="..tostring(auth).."\n")
@@ -81,7 +86,7 @@ local function run()
     if trade then A.trade(ports,locks,now,R) else locks={} end
     lastTrade=now
   end
-  local links=R.match(ports,cfg.range*100,cfg.priced)
+  local links=R.match(ports,cfg.range*100,cfg.priced,paths,now,A.terrain,cfg.verbose and report)
   local keep={}
   for _,l in ipairs(links) do
     if auth then

@@ -8,6 +8,8 @@ function A.init()
   A.st=StaticFindObject("/Script/Astro.Default__SlotsComponent")
   A.tools=StaticFindObject("/Script/Astro.Default__SlotStatics")
   A.it=StaticFindObject("/Script/Astro.ItemComponent")
+  A.planets=StaticFindObject("/Script/Astro.Default__PlanetStatics")
+  A.sys=StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
   return valid(A.st) and valid(A.tools) and valid(A.cls)
 end
 function A.port(rack)
@@ -53,7 +55,26 @@ function A.port(rack)
   if lamps==1 then p.mode="crane"; p.items={};p.empty=nil
   elseif lamps>1 then return end
   p.supports=({gas,wind,battery})[p.tier]
+  if p.mode=="belt" then
+    p.up=vec(parent:GetActorUpVector())
+    p.front=vec(parent:GetActorForwardVector())
+    p.right=vec(parent:GetActorRightVector())
+    p.pad=parent:GetAddress()
+    local world=A.planets:GetPlanet(parent,true)
+    if valid(world) then
+      p.body=world:GetAddress()
+      p.center=vec(world:K2_GetActorLocation())
+    end
+  end
   return p
+end
+function A.terrain(port,a,b)
+  local hit={}
+  if A.sys:LineTraceSingle(port.actor,a,b,0,false,{},0,hit,false,{},{},0) then
+    local actor=hit.Actor and hit.Actor:get()
+    return valid(actor) and actor:GetAddress()==port.body
+  end
+  return false
 end
 function A.move(id,l)
   if not l.s.actor:HasAuthority() or not l.t.actor:HasAuthority() then return false end

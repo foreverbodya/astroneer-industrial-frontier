@@ -1,6 +1,7 @@
 -- Client-only components. Instances share one mesh and material per group.
 local dir=debug.getinfo(1,"S").source:sub(2):match("(.*[/\\])")
 local B=dofile(dir.."belt.lua")
+local T=dofile(dir.."track.lua")
 local V={}
 local function valid(x) return x and x:IsValid() end
 local function init(v)
@@ -46,13 +47,15 @@ local function build(v,h,l,world)
   local direction={X=b.X-a.X,Y=b.Y-a.Y,Z=b.Z-a.Z}
   local r=v.math:MakeRotFromXZ(direction,l.s.up)
   local rot={Pitch=r.Pitch,Yaw=r.Yaw,Roll=r.Roll}
+  h.path=l.path
+  if h.path then a=h.path.origin;rot={Pitch=0,Yaw=0,Roll=0} end
   local actor=world:SpawnActor(v.cls,a,rot)
   assert(valid(actor),"belt anchor unavailable")
   h.actor=actor
   actor:SetActorEnableCollision(false)
   actor.StaticMeshComponent:SetMobility(2)
   actor:K2_SetActorLocationAndRotation(a,rot,false,{},true)
-  h.plan=B.layout(l.len,l.s.tier,h.detail,l.s.mode=="crane")
+  h.plan=B.layout(l.len,l.s.tier,h.detail,l.s.mode=="crane",h.path~=nil)
   h.parts=0
   for _,group in pairs(h.plan.groups) do
     local m=component(v,h,true)
@@ -62,11 +65,15 @@ local function build(v,h,l,world)
       tint(mat,group.color)
       if group.color=="ready" then h.light=mat end
     end
-    if group.moving then h.treads=m end
-    for _,p in ipairs(group) do
-      local tr=v.math:MakeTransform({X=p[1],Y=p[2],Z=p[3]},
-        {Pitch=p[7],Yaw=p[8],Roll=p[9]},{X=p[4],Y=p[5],Z=p[6]})
-      m:AddInstance(tr,false)
+    if group.moving then h.treads=m;h.plates=group;h.phases={} end
+    if h.path then
+      for _,tr in ipairs(T.instances(h.path,group)) do m:AddInstance(tr,false) end
+    else
+      for _,p in ipairs(group) do
+        local tr=v.math:MakeTransform({X=p[1],Y=p[2],Z=p[3]},
+          {Pitch=p[7],Yaw=p[8],Roll=p[9]},{X=p[4],Y=p[5],Z=p[6]})
+        m:AddInstance(tr,false)
+      end
     end
     h.parts=h.parts+1
   end
@@ -140,13 +147,30 @@ function V.animate(v,now)
       h.last=now
       if not h.stall or now<h.stall then
         h.phase=(h.phase+dt*h.speed)%h.plan.pitch
-        shift(h.treads,h.phase-h.plan.pitch/2,0)
+        if h.path then
+          local index=math.floor(16*h.phase/h.plan.pitch)
+          if h.index~=index then
+            local data=h.phases[index]
+            if not data then
+              data=T.instances(h.path,h.plates,(index/16-.5)*h.plan.pitch)
+              h.phases[index]=data
+            end
+            h.treads:BatchUpdateInstancesTransforms(0,data,false,true,true)
+            h.index=index
+          end
+        else shift(h.treads,h.phase-h.plan.pitch/2,0) end
       end
       for i=1,h.active do
         local t=h.cargo[i]
         local clock=h.stall and h.stall<=h.sample and h.sample or now
         local x=B.position(h.plan,t.start,t.finish,clock,t.index)
-        if x and t.at~=x and valid(t.mesh) then shift(t.mesh,x,t.z);t.at=x end
+        if x and t.at~=x and valid(t.mesh) then
+          if h.path then
+            local pos,rot=T.cargo(h.path,x,t.z)
+            t.mesh:K2_SetRelativeLocationAndRotation(pos,rot,false,{},true)
+          else shift(t.mesh,x,t.z) end
+          t.at=x
+        end
       end
     end
   end
@@ -175,7 +199,7 @@ function V.draw(v,world,pc,routes,now,quality,R)
     if i<=(quality==1 and 3 or 7) and l.dist<((h and h.detail>0) and 2450 or 2200) then
       detail=i<=(quality==1 and 1 or 3) and l.dist<1600 and 2 or 1
     end
-    if h and (not valid(h.actor) or h.detail~=detail or R.distance(h.a,l.s.pos)>6 or R.distance(h.b,l.t.pos)>6) then
+    if h and (not valid(h.actor) or h.path~=l.path or h.detail~=detail or R.distance(h.a,l.s.pos)>6 or R.distance(h.b,l.t.pos)>6) then
       destroy(h);v.spans[l.key]=nil;h=nil
     end
     if not h and created<1 then
@@ -183,7 +207,7 @@ function V.draw(v,world,pc,routes,now,quality,R)
       v.spans[l.key]=h
       local ok,msg=pcall(build,v,h,l,world)
       if not ok then destroy(h);v.spans[l.key]=nil;error(msg) end
-      h.speed=h.speed*math.max(.1,(h.plan.to-h.plan.from-92)/l.len)
+      if not h.path then h.speed=h.speed*math.max(.1,(h.plan.to-h.plan.from-92)/l.len) end
       created=created+1
     end
     if h then

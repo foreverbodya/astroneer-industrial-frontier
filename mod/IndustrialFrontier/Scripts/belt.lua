@@ -5,7 +5,7 @@ B.palette={
   blue={.008,.155,.62}, white={.85,.94,1}, yellow={1,.56,.008},
   ready={.01,.92,.79}, stop={1,.085,.012}
 }
-function B.layout(length,tier,detail,crane)
+function B.layout(length,tier,detail,crane,edged)
   local groups={}
   local function part(color,x,y,z,sx,sy,sz,pitch,yaw,roll,round,moving)
     local key=color..(round and "o" or "x")..(moving and "+" or "")
@@ -14,15 +14,15 @@ function B.layout(length,tier,detail,crane)
     g[#g+1]={x,y,z,sx/100,sy/100,sz/100,pitch or 0,yaw or 0,roll or 0}
   end
   local half=length/2
-  local cut=math.min(105,length*.19)
+  local cut=edged and 0 or math.min(105,length*.19)
   local span=length-2*cut
-  local plan={groups=groups,from=cut,to=length-cut,top=106}
+  local plan={groups=groups,from=cut,to=length-cut,top=106,edged=edged}
   if crane then
     part("yellow",half,0,292,length,32,28)
     for _,x in ipairs({0,length}) do part("dark",x,0,145,24,24,290) end
     return plan
   end
-  if length<285 or detail==0 then
+  if length<(edged and 180 or 285) or detail==0 then
     part("dark",half,0,87,span,122,34)
     for sign=-1,1,2 do part("white",half,sign*65,90,span,12,42) end
     return plan
@@ -101,7 +101,8 @@ function B.layout(length,tier,detail,crane)
 end
 -- A blocked item stays at the outlet. Following cargo queues at fixed spacing.
 function B.position(plan,start,finish,now,index)
-  local a,b=plan.from+46,plan.to-46
+  local inset=plan.edged and 0 or 46
+  local a,b=plan.from+inset,plan.to-inset
   if b<a then return end
   local limit=b-(index-1)*117
   if limit<a then return end
