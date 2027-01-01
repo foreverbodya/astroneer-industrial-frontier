@@ -42,6 +42,40 @@ local function component(v,h,instanced)
   m:SetCastShadow(false)
   return m
 end
+-- Build a small two-roller cassette on the physical slot actor. The original
+-- root remains its collision and pickup target. No extra physics bodies.
+function V.handset(item)
+  local v,h={},{actor=item}
+  if not init(v) then return end
+  local root=item:GetMeshComponent()
+  if not valid(root) then return end
+  local groups={}
+  local function part(color,x,y,z,w,d,height,angle,round)
+    local key=color..(round and "o" or "")
+    local m=groups[key]
+    if not m then
+      m=component(v,h,true)
+      m:SetStaticMesh(round and v.drum or v.cube)
+      local mat=m:CreateDynamicMaterialInstance(0,v.material,FName("None"))
+      if valid(mat) then tint(mat,color) end
+      groups[key]=m
+    end
+    m:AddInstance(v.math:MakeTransform({X=x,Y=y,Z=z},{Pitch=0,Yaw=angle or 0,Roll=0},
+      {X=w/100,Y=d/100,Z=height/100}),false)
+  end
+  part("blue",0,0,23,99,94,58,0,true)
+  part("white",0,0,56,110,101,32,0,true)
+  part("dark",0,0,77,99,80,40)
+  for _,s in ipairs({-1,1}) do
+    part("white",0,43*s,83,94,12,52)
+    part("blue",0,43*s,110,78,13,9)
+    part("yellow",42*s,0,98,12,63,17)
+    part("ready",6,13*s,123,12,42,8,s*51)
+  end
+  for x=-28,28,14 do part("tread",x,0,105,11,63,17) end
+  root:SetVisibility(false,false)
+  if valid(item.TooltipComponent) then item.TooltipComponent:SetTooltipTitle(FText("МОНТАЖНИК КОНВЕЙЕРОВ")) end
+end
 local function build(v,h,l,world)
   local a,b=l.s.pos,l.t.pos
   local direction={X=b.X-a.X,Y=b.Y-a.Y,Z=b.Z-a.Z}

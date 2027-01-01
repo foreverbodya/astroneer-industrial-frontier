@@ -61,11 +61,11 @@ local function mount(u,pc)
   box(h.hint,0,0,5,50,mint)
   label(h.hint,"hint",19,9,285,38,18,paper,"F6    Монтаж конвейера")
   action(h.hint,0,0,308,50,"toggle")
-  local page=add(root,"CanvasPanel",38,153,496,518,5)
+  local page=add(root,"CanvasPanel",38,130,496,584,5)
   h.page=page
-  box(page,0,0,496,512,navy)
+  box(page,0,0,496,584,navy)
   box(page,0,0,496,5,mint)
-  label(page,"brand",24,23,385,29,14,mint,"INDUSTRIAL FRONTIER    /    0.5")
+  label(page,"brand",24,23,385,29,14,mint,"INDUSTRIAL FRONTIER    /    0.6")
   label(page,"heading",23,50,405,54,30,paper,"Конвейер")
   box(page,407,23,65,41,dark)
   label(page,"close",407,29,65,35,17,paper,"F6",1)
@@ -90,6 +90,21 @@ local function mount(u,pc)
   action(page,24,392,448,60,"accept")
   label(page,"back",24,467,449,34,16,light)
   action(page,24,456,448,49,"back")
+  box(page,24,509,448,54,dark)
+  label(page,"kit",35,520,426,35,16,paper,"",1)
+  action(page,24,509,448,54,"kit")
+  local card,pos=add(root,"CanvasPanel",0,0,366,147,8)
+  h.card=card;h.cardPos=pos;card:SetVisibility(1)
+  local white=rgb(1,1,1,.98)
+  local sky=rgb(.002,.38,.9)
+  box(card,0,0,366,144,white)
+  box(card,0,0,7,144,sky)
+  label(card,"title",23,10,335,36,21,navy)
+  label(card,"detail",24,47,334,32,15,rgb(.13,.21,.27))
+  box(card,7,83,359,61,sky)
+  box(card,23,95,38,37,white)
+  label(card,"key",23,96,38,38,19,sky,"F",1)
+  label(card,"use",76,98,286,40,17,white)
   h.badges={}
   for i,c in ipairs({mint,orange}) do
     local b,slot=add(root,"CanvasPanel",0,0,148,48,3)
@@ -100,6 +115,7 @@ local function mount(u,pc)
   return h
 end
 function M.clear(u)
+  if u and valid(u.suppressed) then u.suppressed:SetRenderOpacity(1) end
   if u and u.hud and valid(u.hud.root) then u.hud.root:RemoveFromParent() end
   if u then u.hud=nil end
 end
@@ -139,8 +155,39 @@ function M.draw(u,pc,now)
     end
   end
   u.hint=not u.open and now<u.welcome
+  local t=u.hover
+  local visible=false
+  if t and not u.open then
+    local s={}
+    if pc:ProjectWorldLocationToScreen(t.pos,s,false) then
+      local dpi=h.layout:GetViewportScale(pc)
+      local view=h.layout:GetViewportSize(pc)
+      local x,y=s.X/dpi,s.Y/dpi
+      local w,ht=view.X/dpi,view.Y/dpi
+      if x>=0 and x<=w and y>=0 and y<=ht then
+        h.cardPos:SetPosition({X=math.max(10,x+425<w and x+49 or x-411),Y=math.max(10,math.min(ht-158,y-167))})
+        set(h,"title",t.title);set(h,"detail",t.detail);set(h,"use",t.action)
+        set(h,"key",t.locked and "–" or "F")
+        visible=true;u.hint=false
+      end
+    end
+  end
+  h.card:SetVisibility(visible and 3 or 1)
+  local native
+  if visible and t.key=="kit" and u.kit and valid(u.kit.actor) then
+    local tip=u.kit.actor.TooltipComponent
+    if valid(tip) and tip:GetHasFocus() and valid(tip.ToolTipWidget) then native=tip.ToolTipWidget end
+  end
+  if valid(u.suppressed) and (not native or native:GetAddress()~=u.suppressed:GetAddress()) then
+    u.suppressed:SetRenderOpacity(1)
+  end
+  u.suppressed=native
+  if native then native:SetRenderOpacity(0) end
   h.hint:SetVisibility(u.hint and 4 or 1)
   if not u.open then return end
+  local k=u.kit
+  set(h,"kit",k and k.inBag and ("Монтажник   /   ячейка "..k.index.."   /   Q → F") or
+    k and k.pending and "Запрос отправлен…" or "F5    Получить монтажник в рюкзак")
   local target=u.target
   local src=u.src
   if h.tier~=u.tier then

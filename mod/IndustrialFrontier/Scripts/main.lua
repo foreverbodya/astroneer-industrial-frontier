@@ -5,13 +5,18 @@ local A,R,V=module("astro"),module("routes"),module("visuals")
 local cfg=module("settings")
 local H,B=module("industry"),module("building")
 local U,M,P=module("builder"),module("panel"),module("plans")
+local K,I=module("handset"),module("interact")
 local u,plan,ghost=U.new(),nil,{}
+local view={}
 local inputHandle
 local function bindControls()
   if inputHandle then return end
-  for key,action in pairs({F6="toggle",F7="accept",F8="next",F9="tier",F10="back"}) do
+  for key,action in pairs({F5="kit",F6="toggle",F7="accept",F8="next",F9="tier",F10="back"}) do
     RegisterKeyBindAsync(Key[key],function() U.input(u,action) end)
   end
+  RegisterKeyBindAsync(Key.F,function()
+    if u.hover and not u.open then u.use=u.hover.key end
+  end)
   inputHandle=LoopInGameThreadWithDelay(16,function()
     if not u.hud or (not u.open and not u.hint) then return end
     local ok,action=pcall(M.click,u)
@@ -19,9 +24,25 @@ local function bindControls()
   end)
   print("[IF] Conveyor tool ready (F6)\n")
 end
+local function aim(pc,links,now)
+  if pc.Pawn:IsValid() and not u.open then
+    local ok,msg=pcall(I.update,u,pc,view,links,A,R,plan,P,U,now)
+    if not ok then
+      u.hover=nil
+      if not u.aimError then u.aimError=true;print("[IF] Cursor error "..tostring(msg).."\n") end
+    end
+  end
+end
 local function tool(pc,world,ports,now,creative,over)
   bindControls()
+  if u.open and u.keys[1]=="kit" then
+    table.remove(u.keys,1)
+    if not (u.kit and u.kit.inBag) then u.getKit=true end
+  end
+  local ok,msg=pcall(K.update,u,plan,pc,A,V,now)
+  if not ok and not u.kitError then u.kitError=true;print("[IF] Handset error "..tostring(msg).."\n") end
   U.update(u,ports,pc.Pawn:K2_GetActorLocation(),{A=A,R=R,cfg=cfg,plan=plan,P=P,creative=creative,over=over},now)
+  if u.open or over then u.hover=nil;u.use=nil end
   M.draw(u,pc,now)
   if u.open and u.preview then
     V.draw(ghost,world,pc,{u.preview},now,1,R)
@@ -29,7 +50,7 @@ local function tool(pc,world,ports,now,creative,over)
 end
 local buildings={}
 local factory
-local queues,locks,view={},{},{}
+local queues,locks={},{}
 local paths={}
 local function report(key,reason)
   print("[IF] Path "..key.." "..reason.."\n")
@@ -82,9 +103,13 @@ local function run()
   local now=game:GetTimeSeconds(context)
   local localPlayer=pc:IsValid() and pc:IsLocalController()
   P.update(plan,instance,localPlayer,now)
+  if auth and not localPlayer then
+    local ok,msg=pcall(K.server,plan,game,instance,A,now)
+    if not ok and not plan.kitError then plan.kitError=true;print("[IF] Kit request error "..tostring(msg).."\n") end
+  end
   local inspecting=u.open or #u.keys>0 or #plan.records>0
   if not auth then
-    local interval=cfg.quality==0 and not inspecting and 0.5 or 0
+    local interval=cfg.quality==0 and not inspecting and not u.kit and 0.5 or 0
     if now>=lastScan and now-lastScan<interval then return end
     lastScan=now
   end
@@ -120,7 +145,7 @@ local function run()
     end
   end
   if cfg.structures then B.update(buildings,world,ports) end
-  if not auth and cfg.quality==0 then return end
+  if not auth and cfg.quality==0 then aim(pc,{},now);return end
   if factory then H.tick(factory,ports,now) end
   if cranes and cfg.cranes then A.cranes(ports,R) end
   if auth and cfg.trade and now-lastTrade>=1 then
@@ -153,6 +178,7 @@ local function run()
   end
   if pc:IsValid() and pc:IsLocalController() then
     local drawn=V.draw(view,world,pc,links,now,cfg.quality,R)
+    aim(pc,links,now)
     view.clock=drawn>0 and game or nil
     view.context=context
     if drawn>0 and animation==nil then
