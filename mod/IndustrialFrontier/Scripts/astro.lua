@@ -12,7 +12,7 @@ function A.init()
   A.sys=StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
   return valid(A.st) and valid(A.tools) and valid(A.cls)
 end
-function A.port(rack)
+function A.port(rack,inspect)
   if not valid(rack) then return end
   -- Free physics bodies drift independently on clients. Require a mounted rack.
   local parent=rack:GetAttachParentActor()
@@ -43,7 +43,7 @@ function A.port(rack)
       elseif not p.empty and not A.tools:IsSlotReserved(ref) then p.empty=ref end
     end
   end
-  if lights==1 and beacons==1 and #p.items==0 and other==0 and boost<=1 then
+  if lights==1 and beacons==1 and #p.items==0 and other==0 and boost<=1 and battery+lamps+wind+gas>0 then
     p.role="plant";p.mode="plant";p.units=boost+1
     p.code=("%d%d%d%d"):format(battery,lamps,wind,gas)
     return p
@@ -51,10 +51,11 @@ function A.port(rack)
   if lights==2 and beacons==2 and lamps==0 then p.role="trade"; p.mode="trade"; return p end
   if lights>=2 and lights<=4 and beacons==0 then p.role="out";p.tier=lights-1
   elseif beacons>=2 and beacons<=4 and lights==0 then p.role="in";p.tier=beacons-1
-  else return end
-  if lamps==1 then p.mode="crane"; p.items={};p.empty=nil
-  elseif lamps>1 then return end
-  p.supports=({gas,wind,battery})[p.tier]
+  elseif not inspect then return end
+  if p.role and lamps==1 then p.mode="crane"; p.items={};p.empty=nil
+  elseif p.role and lamps>1 then p.role=nil end
+  p.modules={gas,wind,battery}
+  p.supports=p.modules[p.tier]
   if p.mode=="belt" then
     p.up=vec(parent:GetActorUpVector())
     p.front=vec(parent:GetActorForwardVector())

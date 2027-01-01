@@ -4,6 +4,29 @@ local function module(file) return dofile(dir..file..".lua") end
 local A,R,V=module("astro"),module("routes"),module("visuals")
 local cfg=module("settings")
 local H,B=module("industry"),module("building")
+local U,M,P=module("builder"),module("panel"),module("plans")
+local u,plan,ghost=U.new(),nil,{}
+local inputHandle
+local function bindControls()
+  if inputHandle then return end
+  for key,action in pairs({F6="toggle",F7="accept",F8="next",F9="tier",F10="back"}) do
+    RegisterKeyBindAsync(Key[key],function() U.input(u,action) end)
+  end
+  inputHandle=LoopInGameThreadWithDelay(16,function()
+    if not u.hud or (not u.open and not u.hint) then return end
+    local ok,action=pcall(M.click,u)
+    if ok and action then U.input(u,action) end
+  end)
+  print("[IF] Conveyor tool ready (F6)\n")
+end
+local function tool(pc,world,ports,now,creative,over)
+  bindControls()
+  U.update(u,ports,pc.Pawn:K2_GetActorLocation(),{A=A,R=R,cfg=cfg,plan=plan,P=P,creative=creative,over=over},now)
+  M.draw(u,pc,now)
+  if u.open and u.preview then
+    V.draw(ghost,world,pc,{u.preview},now,1,R)
+  elseif ghost.spans and next(ghost.spans) then V.clear(ghost) end
+end
 local buildings={}
 local factory
 local queues,locks,view={},{},{}
@@ -46,6 +69,9 @@ local function run()
     if not A.init() then return end
     H.stop(factory)
     V.clear(view)
+    V.clear(ghost)
+    M.clear(u)
+    u,plan,ghost=U.new(),P.new(dir,cfg,auth),{}
     factory=auth and cfg.production and H.new(dir,cfg) or nil
     queues,locks,view={},{},{}
     paths={}
@@ -54,9 +80,11 @@ local function run()
     print("[IF] World ready. Authority="..tostring(auth).."\n")
   end
   local now=game:GetTimeSeconds(context)
+  local localPlayer=pc:IsValid() and pc:IsLocalController()
+  P.update(plan,instance,localPlayer,now)
+  local inspecting=u.open or #u.keys>0 or #plan.records>0
   if not auth then
-    if cfg.quality==0 and not cfg.structures then return end
-    local interval=cfg.quality==0 and 0.5 or 0
+    local interval=cfg.quality==0 and not inspecting and 0.5 or 0
     if now>=lastScan and now-lastScan<interval then return end
     lastScan=now
   end
@@ -64,18 +92,31 @@ local function run()
   local cranes,trade=false,false
   local racks=FindAllOf("Storage_Medium_C") or {}
   if #racks>cfg.maxRacks then
+    if localPlayer and pc.Pawn:IsValid() then pcall(tool,pc,world,ports,now,false,true) end
     if lastCount~=-1 then print("[IF] Rack budget exceeded. Automation paused.\n") end
     H.stop(factory);queues={};V.clear(view);B.update(buildings,world,{});lastCount=-1
     return
   end
   for _,rack in ipairs(racks) do
     if rack:IsValid() and rack:GetWorld():GetAddress()==worldId then
-      local p=A.port(rack)
+      local p=A.port(rack,inspecting)
       if p and (p.mode~="crane" or cfg.cranes) then
         ports[#ports+1]=p
         if p.mode=="crane" then cranes=true end
         if p.role=="trade" then trade=true end
       end
+    end
+  end
+  local creative=false
+  if inspecting then
+    local state=FindFirstOf("AstroGameState")
+    creative=state:IsValid() and state.bCreativeModeActive
+    P.assign(plan,ports,creative)
+  end
+  if localPlayer and pc.Pawn:IsValid() then
+    local ok,msg=pcall(tool,pc,world,ports,now,creative,false)
+    if not ok and not u.warned then
+      u.warned=true;print("[IF] Tool error "..tostring(msg).."\n")
     end
   end
   if cfg.structures then B.update(buildings,world,ports) end
@@ -131,6 +172,8 @@ handle=LoopInGameThreadWithDelay(100,function()
   if failures>=3 then
     pcall(H.stop,factory)
     pcall(V.clear,view)
+    pcall(V.clear,ghost)
+    pcall(M.clear,u)
     print("[IF] Paused after repeated errors.\n")
     CancelDelayedAction(handle)
     if animation then CancelDelayedAction(animation) end

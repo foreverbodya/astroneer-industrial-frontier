@@ -24,7 +24,7 @@ function R.match(ports,range,priced,cache,now,terrain,debugLog)
   for _,s in ipairs(ports) do
     if s.role=="out" then
       for _,t in ipairs(ports) do
-        if t.role=="in" and s.tier==t.tier and s.mode==t.mode then
+        if t.role=="in" and s.tier==t.tier and s.mode==t.mode and s.pair==t.pair then
           local d=R.distance(s.pos,t.pos)
           local key=s.id..">"..t.id.."#"..s.tier..s.mode
           local c
@@ -67,7 +67,7 @@ function R.match(ports,range,priced,cache,now,terrain,debugLog)
         if c.path then c.len=c.path.len;l.path=c.path;l.len=c.len;c.a=pose(l.s);c.b=pose(l.t)
         else cache[l.key]=nil end
       end
-      local need=priced and l.s.mode=="belt" and R.supports(l.len) or 0
+      local need=priced and not l.s.free and l.s.mode=="belt" and R.supports(l.len) or 0
       local installed=(l.s.supports or 0)+(l.t.supports or 0)
       if installed>=need and (not c or c.path) then
         if c and terrain and (not c.check or now>=c.check) then

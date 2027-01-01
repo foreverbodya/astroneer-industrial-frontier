@@ -62,10 +62,10 @@ local function build(v,h,l,world)
     m:SetStaticMesh(group.round and valid(v.drum) and v.drum or v.cube)
     local mat=m:CreateDynamicMaterialInstance(0,v.material,FName("None"))
     if valid(mat) then
-      tint(mat,group.color)
-      if group.color=="ready" then h.light=mat end
+      tint(mat,l.ghost and (group.color=="dark" and "blue" or "ready") or group.color)
+      if group.color=="ready" and not l.ghost then h.light=mat end
     end
-    if group.moving then h.treads=m;h.plates=group;h.phases={} end
+    if group.moving and not l.ghost then h.treads=m;h.plates=group;h.phases={} end
     if h.path then
       for _,tr in ipairs(T.instances(h.path,group)) do m:AddInstance(tr,false) end
     else
