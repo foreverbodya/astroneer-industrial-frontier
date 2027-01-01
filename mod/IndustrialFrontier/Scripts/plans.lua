@@ -24,20 +24,25 @@ end
 function P.encode(records,seq)
   local lines={"IFB1 "..seq}
   for _,r in ipairs(records) do
-    lines[#lines+1]=r.tier.." "..coord(r.a).." "..coord(r.b)
+    if r.sa then lines[1]="IFB2 "..seq end
+    lines[#lines+1]=r.tier.." "..coord(r.a).." "..coord(r.b)..(r.sa and (" "..r.sa.." "..r.sb) or "")
   end
   return table.concat(lines,"\n").."\nEND\n"
 end
 function P.decode(text)
   if not text or #text>16384 then return end
-  local n=text:match("^IFB1 (%d+)\n")
+  local n=text:match("^IFB[12] (%d+)\n")
   if not n or #n>12 then return end
   local records={}
   for line in text:gmatch("[^\n]+") do
-    local level,a,b=line:match("^([123]) (%S+) (%S+)$")
+    local level,a,b,sa,sb=line:match("^([123]) (%S+) (%S+) (%d+) (%d+)$")
+    if level then
+      sa,sb=tonumber(sa),tonumber(sb)
+      if sa<1 or sa>256 or sb<1 or sb>256 then return end
+    else level,a,b=line:match("^([123]) (%S+) (%S+)$") end
     if level then
       if #records>=64 or not xyz(a) or not xyz(b) then return end
-      records[#records+1]={a=xyz(a),b=xyz(b),tier=tonumber(level)}
+      records[#records+1]={a=xyz(a),b=xyz(b),tier=tonumber(level),sa=sa,sb=sb}
     end
   end
   if P.encode(records,tonumber(n))==text then return records,tonumber(n) end
@@ -109,7 +114,7 @@ function P.assign(h,ports,creative)
     if p.mode=="belt" then
       for i,r in ipairs(h.records) do
         local first,last=P.near(r.a,p.pos),P.near(r.b,p.pos)
-        if first or last then
+        if not r.sa and (first or last) then
           p.pair=i;p.role=first and "out" or "in";p.tier=r.tier
           p.supports=p.modules[r.tier];p.free=creative
           break

@@ -3,6 +3,7 @@ param(
   [Parameter(Mandatory=$true)][string]$Source,
   [Parameter(Mandatory=$true)][string]$Destination,
   [string]$UE4SSArchive,
+  [string]$RepakArchive,
   [ValidateSet('Client','Server')][string]$Role='Client'
 )
 $ErrorActionPreference='Stop'
@@ -32,6 +33,7 @@ $bin="$out\$sub"
 Expand-Archive -LiteralPath $UE4SSArchive -DestinationPath $bin
 Copy-Item -LiteralPath "$PSScriptRoot\mod\IndustrialFrontier" -Destination "$bin\ue4ss\Mods" -Recurse
 Set-Content -LiteralPath "$bin\ue4ss\Mods\mods.txt" -Value 'IndustrialFrontier : 1' -Encoding ascii
+& "$PSScriptRoot\Build-Native.ps1" -Destination $out -Role $Role -RepakArchive $RepakArchive
 if($Role -eq 'Client'){
   Copy-Item -LiteralPath "$PSScriptRoot\Start-Frontier.cmd" -Destination $out
 }

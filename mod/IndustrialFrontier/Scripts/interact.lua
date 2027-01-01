@@ -51,7 +51,8 @@ function I.reverse(plan,l,P)
   for k,r in ipairs(plan.records) do rows[k]=r end
   local r=rows[i]
   if l.s.pair then
-    if l.t.pair~=i or not r or not P.near(r.a,l.s.pos) or not P.near(r.b,l.t.pos) then return false end
+    if l.t.pair~=i or not r or not P.near(r.a,l.s.node and l.s.node.pos or l.s.pos)
+      or not P.near(r.b,l.t.node and l.t.node.pos or l.t.pos) then return false end
   else
     if #rows>=64 then return false end
     for _,q in ipairs(rows) do
@@ -61,7 +62,7 @@ function I.reverse(plan,l,P)
     end
     r={a=l.s.pos,b=l.t.pos,tier=l.s.tier}
   end
-  rows[i]={a=r.b,b=r.a,tier=r.tier}
+  rows[i]={a=r.b,b=r.a,tier=r.tier,sa=r.sb,sb=r.sa}
   return P.commit(plan,rows)
 end
 local function aim(pc)

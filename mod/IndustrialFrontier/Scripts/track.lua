@@ -20,6 +20,7 @@ end
 -- Each T2 bay has four local edges. Allow a short slide along an edge,
 -- leaving space for the cheeks of the drive drum.
 local function socket(p,to)
+  if p.socket then return add(p.socket,p.up,T.deck),p.outward end
   local x,y=dot(to,p.front),dot(to,p.right)
   local forward,lateral=p.front,p.right
   if math.abs(y)>math.abs(x) then x,y=y,x;forward,lateral=lateral,forward end
@@ -178,6 +179,9 @@ function T.cargo(path,s,z)
     Roll=180+math.deg(math.atan(-k.r.Z,k.u.Z))}
 end
 function T.aligned(a,b)
+  if a.socket or b.socket then
+    if not (a.socket and b.socket) or size(sub(a.socket,b.socket))>=2 or dot(a.outward,b.outward)<.99997 then return false end
+  end
   local x,y,z=a.pos.X-b.pos.X,a.pos.Y-b.pos.Y,a.pos.Z-b.pos.Z
   return a.body==b.body and a.pad==b.pad and x*x+y*y+z*z<4
      and dot(a.front,b.front)>.99997 and dot(a.up,b.up)>.99997

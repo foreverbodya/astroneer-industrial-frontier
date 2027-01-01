@@ -1,7 +1,5 @@
--- The vanilla T1 shell supplies slot physics, replication and save support.
--- Model and input are local to the one handset claimed in the builder.
 local K={}
-local shell="World_Chesspiece_Rook02_BP"
+local shell="IF_Tool"
 local function valid(x) return x and x:IsValid() end
 local function read(path)
   local f=io.open(path,"rb")
@@ -46,7 +44,7 @@ local function issue(h,pc,A)
   local id=pc.PlayerState.PlayerId
   h.issued=h.issued or {}
   if h.issued[id] then return end
-  local cls=StaticFindObject("/Game/Components_Small/Chesspieces/"..shell.."."..shell.."_C")
+  local cls=StaticFindObject("/Game/Mods/IndustrialFrontier/"..shell.."."..shell.."_C")
   if not valid(cls) or not A.st:SlotValid(free) or A.tools:IsSlotReserved(free) or valid(A.st:GetSlotPrimaryItem(free)) then return end
   local a=A.st:SpawnActorInSlot(free,cls)
   if valid(a) then h.issued[id]=true end
@@ -80,14 +78,27 @@ function K.update(u,h,pc,A,V,now)
     k={file=file,index=read(file):match("^([1-8])$")};u.kit=k
   end
   local request=u.getKit;u.getKit=nil
+  if u.recipes then
+    u.recipes=nil
+    for _,id in ipairs({"IF_Tool_IT","IF_Roll_IT"}) do
+      local t=StaticFindObject("/Game/Mods/IndustrialFrontier/"..id.."."..id.."_C")
+      if valid(t) then
+        local def=t:GetCDO()
+        if valid(def) and valid(def.CatalogData) and def.CatalogData.UnlockCost==0 then
+          pc:ServerRequestUnlockItem(t,false)
+        end
+      end
+    end
+    notice(u,"Малый принтер · монтажник = медь + стекло",now)
+  end
   if not request and now<(k.poll or 0) then return end
   k.poll=now+(pc.Pawn.BackpackRaised and .2 or .55)
-  if not k.index and not request and not k.pending and not k.actor then return end
+
   local item,n,free=inspect(pc,A,k.actor,k.index)
   k.inBag=false
-  if item and (request or k.pending or k.index==n or valid(k.actor)) then
+  if item then
     if not valid(k.actor) or item:GetAddress()~=k.actor:GetAddress() then
-      k.actor=item;k.model=nil
+      k.actor=item;k.model=nil;k.named=nil
     end
     if k.index~=n then
       k.index=n;write(k.file,n)

@@ -65,18 +65,28 @@ local function mount(u,pc)
   h.page=page
   box(page,0,0,496,584,navy)
   box(page,0,0,496,5,mint)
-  label(page,"brand",24,23,385,29,14,mint,"INDUSTRIAL FRONTIER    /    0.6")
+  label(page,"brand",24,23,385,29,14,mint,"INDUSTRIAL FRONTIER    /    0.7")
   label(page,"heading",23,50,405,54,30,paper,"Конвейер")
   box(page,407,23,65,41,dark)
   label(page,"close",407,29,65,35,17,paper,"F6",1)
   action(page,407,23,65,41,"toggle")
   h.tabs={}
+  h.researchTabs={}
+  h.speeds=add(page,"CanvasPanel",0,113,496,72,2)
+  h.researchBar=add(page,"CanvasPanel",0,113,496,72,2)
   for i=1,3 do
     local x=24+(i-1)*153
-    h.tabs[i]=box(page,x,113,142,72,dark)
-    label(page,"mk"..i,x,119,142,35,19,paper,"MK."..i,1)
-    label(page,"speed"..i,x,152,142,29,14,paper,({"60","120","270"})[i].." ед/мин",1)
-    action(page,x,113,142,72,"mk"..i)
+    h.tabs[i]=box(h.speeds,x,0,142,72,dark)
+    label(h.speeds,"mk"..i,x,6,142,35,19,paper,"MK."..i,1)
+    label(h.speeds,"speed"..i,x,39,142,29,14,paper,({"60","120","270"})[i].." ед/мин",1)
+    action(h.speeds,x,0,142,72,"mk"..i)
+  end
+  for i=1,4 do
+    local x=24+(i-1)*114
+    h.researchTabs[i]=box(h.researchBar,x,0,106,72,dark)
+    label(h.researchBar,"item"..i,x,6,106,35,19,paper,"MK."..i,1)
+    label(h.researchBar,"cost"..i,x,39,106,29,14,paper,({"1 500","5 000","15 000","50 000"})[i],1)
+    action(h.researchBar,x,0,106,72,"mk"..i)
   end
   label(page,"guide",24,199,449,35,16,light,"F9   Уровень           F8   Сменить склад")
   action(page,24,191,185,42,"tier")
@@ -93,18 +103,6 @@ local function mount(u,pc)
   box(page,24,509,448,54,dark)
   label(page,"kit",35,520,426,35,16,paper,"",1)
   action(page,24,509,448,54,"kit")
-  local card,pos=add(root,"CanvasPanel",0,0,366,147,8)
-  h.card=card;h.cardPos=pos;card:SetVisibility(1)
-  local white=rgb(1,1,1,.98)
-  local sky=rgb(.002,.38,.9)
-  box(card,0,0,366,144,white)
-  box(card,0,0,7,144,sky)
-  label(card,"title",23,10,335,36,21,navy)
-  label(card,"detail",24,47,334,32,15,rgb(.13,.21,.27))
-  box(card,7,83,359,61,sky)
-  box(card,23,95,38,37,white)
-  label(card,"key",23,96,38,38,19,sky,"F",1)
-  label(card,"use",76,98,286,40,17,white)
   h.badges={}
   for i,c in ipairs({mint,orange}) do
     local b,slot=add(root,"CanvasPanel",0,0,148,48,3)
@@ -115,7 +113,6 @@ local function mount(u,pc)
   return h
 end
 function M.clear(u)
-  if u and valid(u.suppressed) then u.suppressed:SetRenderOpacity(1) end
   if u and u.hud and valid(u.hud.root) then u.hud.root:RemoveFromParent() end
   if u then u.hud=nil end
 end
@@ -155,57 +152,57 @@ function M.draw(u,pc,now)
     end
   end
   u.hint=not u.open and now<u.welcome
-  local t=u.hover
-  local visible=false
-  if t and not u.open then
-    local s={}
-    if pc:ProjectWorldLocationToScreen(t.pos,s,false) then
-      local dpi=h.layout:GetViewportScale(pc)
-      local view=h.layout:GetViewportSize(pc)
-      local x,y=s.X/dpi,s.Y/dpi
-      local w,ht=view.X/dpi,view.Y/dpi
-      if x>=0 and x<=w and y>=0 and y<=ht then
-        h.cardPos:SetPosition({X=math.max(10,x+425<w and x+49 or x-411),Y=math.max(10,math.min(ht-158,y-167))})
-        set(h,"title",t.title);set(h,"detail",t.detail);set(h,"use",t.action)
-        set(h,"key",t.locked and "–" or "F")
-        visible=true;u.hint=false
-      end
-    end
-  end
-  h.card:SetVisibility(visible and 3 or 1)
-  local native
-  if visible and t.key=="kit" and u.kit and valid(u.kit.actor) then
-    local tip=u.kit.actor.TooltipComponent
-    if valid(tip) and tip:GetHasFocus() and valid(tip.ToolTipWidget) then native=tip.ToolTipWidget end
-  end
-  if valid(u.suppressed) and (not native or native:GetAddress()~=u.suppressed:GetAddress()) then
-    u.suppressed:SetRenderOpacity(1)
-  end
-  u.suppressed=native
-  if native then native:SetRenderOpacity(0) end
   h.hint:SetVisibility(u.hint and 4 or 1)
   if not u.open then return end
+  local d=u.research
+  h.speeds:SetVisibility(d and 1 or 4)
+  h.researchBar:SetVisibility(d and 4 or 1)
+  set(h,"brand",d and "INDUSTRIAL FRONTIER    /    0.7" or "INDUSTRIAL FRONTIER    /    J   МОДУЛИ")
+  if d then
+    set(h,"heading","Исследования")
+    set(h,"guide","F9   Назад                 F8   Далее     "..d.index.."/4")
+    set(h,"step",d.title)
+    set(h,"summary",d.recipe)
+    set(h,"status",d.status)
+    color(h.widgets.status,mint)
+    h.primary:SetColorAndOpacity(d.ready and mint or dark)
+    color(h.widgets.accept,d.ready and navy or light)
+    set(h,"accept",d.confirm and "F7    Подтвердить покупку" or "F7    Исследовать")
+    set(h,"back","F10    Вернуться к монтажу")
+    set(h,"kit","J    Сеть конвейеров")
+    for _,b in ipairs(h.badges) do b.panel:SetVisibility(1) end
+    for i,tab in ipairs(h.researchTabs) do
+      tab:SetColorAndOpacity(d.index==i and blue or dark)
+    end
+    h.tier=nil
+    return
+  end
   local k=u.kit
   set(h,"kit",k and k.inBag and ("Монтажник   /   ячейка "..k.index.."   /   Q → F") or
-    k and k.pending and "Запрос отправлен…" or "F5    Получить монтажник в рюкзак")
+    k and k.pending and "Запрос отправлен…" or "F5    Монтажник   /   малый принтер")
   local target=u.target
   local src=u.src
   if h.tier~=u.tier then
     h.tier=u.tier
-    for i,tab in ipairs(h.tabs) do tab:SetColorAndOpacity(i==u.tier and blue or dark) end
+    for i,tab in ipairs(h.tabs) do
+      tab:SetColorAndOpacity(i==u.tier and blue or dark)
+    end
   end
-  set(h,"step",src and "02    Куда доставлять?" or "01    Откуда забирать?")
+  set(h,"heading",u.network and "Сеть конвейеров" or "Склады   /   F2")
+  set(h,"guide",u.network and "F9   Уровень           F8   Сменить стол" or "F9   Уровень           F8   Сменить склад")
+  set(h,"step",u.selected and "Подключения стола" or src and "02    Куда доставлять?" or "01    Откуда забирать?")
   local info="Установите средний склад на платформу"
   if target then
     info=("Склад %d / %d    ·    %.1f м от вас"):format(u.index,#u.list,target.dist/100)
   end
+  if u.network then info=target and ("Стол %d/%d    ·    %.1f м"):format(u.index,#u.list,target.dist/100) or "Установите платформу" end
   set(h,"summary",u.summary or info)
   set(h,"status",u.notice or u.status)
   color(h.widgets.status,u.warning and not u.notice and orange or mint)
   h.primary:SetColorAndOpacity(u.ready and mint or dark)
   color(h.widgets.accept,u.ready and navy or light)
-  set(h,"accept",u.removing and "F7    Снять линию" or src and "F7    Построить" or "F7    Выбрать склад")
-  set(h,"back",u.removing and "F10    Отмена" or src and "F10    Вернуться к началу" or target and target.pair and "F10    Демонтировать линию" or "F10    Выйти")
+  set(h,"accept",u.removing and "F7    Снять линию" or u.selected and "F4    Следующее подключение" or src and "F7    Построить" or u.network and "F7    Выбрать платформу" or "F7    Выбрать склад")
+  set(h,"back",u.removing and "F10    Отмена" or src and "F10    Вернуться к началу" or (u.selected or target and target.pair) and "F10    Демонтировать линию" or "F10    Выйти")
   badge(h,pc,1,src or target,"A")
   badge(h,pc,2,src and target or nil,"Б")
 end
@@ -217,7 +214,7 @@ function M.click(u)
       local pressed=b.object:IsPressed()
       local changed=pressed and not b.down
       b.down=pressed
-      if changed then return b.key end
+      if changed then return b.key=="accept" and not u.research and u.selected and not u.removing and "lines" or b.key end
     end
   end
 end

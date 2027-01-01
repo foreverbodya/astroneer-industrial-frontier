@@ -58,7 +58,7 @@ local content,issued,visual={},0,0
 local V={handset=function()visual=visual+1 end}
 local function make(id)
   return obj({GetAddress=function()return id end,GetClass=function()return {
-    GetFName=function()return {ToString=function()return id==77 and "World_Chesspiece_Rook02_BP_C" or "Other" end} end} end})
+    GetFName=function()return {ToString=function()return id==77 and "IF_Tool_C" or "Other" end} end} end})
 end
 for i=0,8 do
   local index=i

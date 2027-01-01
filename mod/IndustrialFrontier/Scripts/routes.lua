@@ -12,7 +12,7 @@ function R.supports(cm)
   return math.max(0,math.ceil((math.floor(cm+0.5)-500)/250))
 end
 local function pose(p)
-  return {body=p.body,pad=p.pad,pos=p.pos,front=p.front,up=p.up}
+  return {body=p.body,pad=p.pad,pos=p.pos,front=p.front,up=p.up,socket=p.socket,outward=p.outward}
 end
 function R.match(ports,range,priced,cache,now,terrain,debugLog)
   local links,degree={},{}

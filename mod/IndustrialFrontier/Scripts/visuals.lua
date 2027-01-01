@@ -44,7 +44,7 @@ local function component(v,h,instanced)
 end
 -- Build a small two-roller cassette on the physical slot actor. The original
 -- root remains its collision and pickup target. No extra physics bodies.
-function V.handset(item)
+local function equipment(item,level)
   local v,h={},{actor=item}
   if not init(v) then return end
   local root=item:GetMeshComponent()
@@ -63,6 +63,35 @@ function V.handset(item)
     m:AddInstance(v.math:MakeTransform({X=x,Y=y,Z=z},{Pitch=0,Yaw=angle or 0,Roll=0},
       {X=w/100,Y=d/100,Z=height/100}),false)
   end
+  if level==0 then
+    part("metal",0,0,66,125,125,116,0,true)
+    for z=25,105,16 do part("dark",0,0,z,135,135,11,0,true) end
+    for _,z in ipairs({10,124}) do part("blue",0,0,z,151,151,14,0,true) end
+    part("white",0,0,134,115,115,10,0,true)
+    part("dark",0,0,141,81,81,10,0,true)
+    part("ready",0,0,149,43,43,10,0,true)
+    for _,s in ipairs({-1,1}) do part("yellow",s*57,0,145,21,34,10) end
+    root:SetVisibility(false,false)
+    return groups
+  elseif level then
+    local c=({"blue","ready","yellow","stop"})[level]
+    part("dark",0,0,333,51,255,41)
+    part(c,0,0,356,54,213,9)
+    for _,side in ipairs({-1,1}) do
+      part("blue",0,side*132,330,52,29,53)
+      part("dark",side*19,0,198,23,32,220)
+      part(c,side*32,0,198,6,13,157)
+      for i=1,level do part("white",side*27,(i-(level+1)/2)*29,333,6,16,24) end
+      if level>=2 then
+        for _,sign in ipairs({-1,1}) do
+          local i=side==1 and (sign==1 and 1 or 2) or (sign==1 and 4 or 3)
+          part("dark",side*20,sign*76,196,16,95,21)
+          for j=1,i do part("yellow",side*30,sign*76+(j-(i+1)/2)*19,196,6,11,14) end
+        end
+      end
+    end
+    return groups
+  end
   part("blue",0,0,23,99,94,58,0,true)
   part("white",0,0,56,110,101,32,0,true)
   part("dark",0,0,77,99,80,40)
@@ -75,6 +104,35 @@ function V.handset(item)
   for x=-28,28,14 do part("tread",x,0,105,11,63,17) end
   root:SetVisibility(false,false)
   if valid(item.TooltipComponent) then item.TooltipComponent:SetTooltipTitle(FText("МОНТАЖНИК КОНВЕЙЕРОВ")) end
+  return groups
+end
+function V.handset(item) return equipment(item) end
+function V.equipment(v,pc,now,R)
+  if now<(v.nextDevice or 0) then return end
+  v.nextDevice=now+.8
+  local here=pc.Pawn:K2_GetActorLocation()
+  local seen={}
+  for i,class in ipairs({"IF_Roll_C","IF_Junction_C","IF_Sorter_C","IF_Router_C","IF_Logic_C"}) do
+    for _,a in ipairs(FindAllOf(class) or {}) do
+      if valid(a) and not a.bHidden and R.distance(a:K2_GetActorLocation(),here)<3500 then
+        local id=a:GetAddress()
+        local part=v.devices and v.devices[id]
+        if not part then part={groups=equipment(a,i-1)} end
+        seen[id]=part
+        local visible=i==1 or not a.REP_ShouldExpand
+        if part.visible~=visible then
+          for _,m in pairs(part.groups or {}) do if valid(m) then m:SetVisibility(visible,false) end end
+          part.visible=visible
+        end
+      end
+    end
+  end
+  for id,part in pairs(v.devices or {}) do
+    if not seen[id] then
+      for _,m in pairs(part.groups or {}) do if valid(m) then seen[id]=part;break end end
+    end
+  end
+  v.devices=seen
 end
 local function build(v,h,l,world)
   local a,b=l.s.pos,l.t.pos
