@@ -1,109 +1,201 @@
--- Local-only geometry. No shadows or collision. Static parts are moved only on change.
+-- Client-only components. Instances share one mesh and material per group.
+local dir=debug.getinfo(1,"S").source:sub(2):match("(.*[/\\])")
+local B=dofile(dir.."belt.lua")
 local V={}
-local function valid(o) return o and o:IsValid() end
-local function plus(p,v,n) return {X=p.X+v.X*n,Y=p.Y+v.Y*n,Z=p.Z+v.Z*n} end
-local function diff(a,b) return {X=a.X-b.X,Y=a.Y-b.Y,Z=a.Z-b.Z} end
-local graphite={R=0.034,G=0.059,B=0.092,A=1}
-local snow={R=0.85,G=0.93,B=1,A=1}
-local blue={R=0.008,G=0.19,B=0.54,A=1}
-local amber={R=1,G=0.47,B=0.008,A=1}
-local aqua={R=0.05,G=0.81,B=0.9,A=1}
-local function render(v,i,shape,pos,rot,scale,color)
-  local t=v.pool[i]
-  if not t or not valid(t.actor) then
-    local actor=v.world:SpawnActor(v.cls,pos,rot)
-    if not valid(actor) then return end
-    actor:SetActorEnableCollision(false)
-    local mesh=actor.StaticMeshComponent
-    mesh:SetMobility(2)
-    mesh:SetCastShadow(false)
-    t={actor=actor,mesh=mesh}; v.pool[i]=t
-  end
-  if t.shape~=shape then t.mesh:SetStaticMesh(shape);t.shape=shape;t.color=nil end
-  if t.color~=color and valid(v.material) then
-    if not valid(t.mat) then t.mat=t.mesh:CreateDynamicMaterialInstance(0,v.material,FName("None")) end
-    if valid(t.mat) then t.mat:SetVectorParameterValue(FName("Color"),color);t.color=color end
-  end
-  local key=("%.0f %.0f %.0f %.1f %.1f %.1f %.2f %.2f %.2f"):format(
-    pos.X,pos.Y,pos.Z,rot.Pitch,rot.Yaw,rot.Roll,scale.X,scale.Y,scale.Z)
-  if key~=t.key then
-    t.actor:SetActorScale3D(scale)
-    t.actor:K2_SetActorLocationAndRotation(pos,rot,false,{},true)
-    t.key=key
-  end
+local function valid(x) return x and x:IsValid() end
+local function init(v)
+  v.cls=StaticFindObject("/Script/Engine.StaticMeshActor")
+  v.ism=StaticFindObject("/Script/Engine.InstancedStaticMeshComponent")
+  v.mesh=StaticFindObject("/Script/Engine.StaticMeshComponent")
+  v.cube=StaticFindObject("/Engine/BasicShapes/Cube.Cube")
+  v.drum=StaticFindObject("/Engine/BasicShapes/Cylinder.Cylinder")
+  v.material=StaticFindObject("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")
+  v.math=StaticFindObject("/Script/Engine.Default__KismetMathLibrary")
+  return valid(v.cls) and valid(v.ism) and valid(v.mesh) and valid(v.cube) and valid(v.material) and valid(v.math)
+end
+local function tint(mat,key)
+  local rgb=B.palette[key]
+  mat:SetVectorParameterValue(FName("Color"),{R=rgb[1],G=rgb[2],B=rgb[3],A=1})
+end
+local function destroy(h)
+  if h and valid(h.actor) then h.actor:K2_DestroyActor() end
+end
+-- Touch only the visible mesh, never the slot, collision or actor visibility.
+function V.reveal(v,id)
+  local m=v.hidden and v.hidden[id]
+  if not m then return end
+  if valid(m) then m:SetVisibility(true,false) end
+  v.hidden[id]=nil
 end
 function V.clear(v)
-  for _,t in pairs(v.pool or {}) do if valid(t.actor) then t.actor:K2_DestroyActor() end end
-  v.pool={}
+  for id in pairs(v.hidden or {}) do V.reveal(v,id) end
+  for _,h in pairs(v.spans or {}) do destroy(h) end
+  v.spans={}
+end
+local function component(v,h,instanced)
+  local tr=v.math:MakeTransform({X=0,Y=0,Z=0},{Roll=0,Pitch=0,Yaw=0},{X=1,Y=1,Z=1})
+  local m=h.actor:AddComponentByClass(instanced and v.ism or v.mesh,false,tr,false)
+  assert(valid(m),"mesh component unavailable")
+  m:SetMobility(2)
+  m:SetCollisionEnabled(0)
+  m:SetCastShadow(false)
+  return m
+end
+local function build(v,h,l,world)
+  local a,b=l.s.pos,l.t.pos
+  local direction={X=b.X-a.X,Y=b.Y-a.Y,Z=b.Z-a.Z}
+  local r=v.math:MakeRotFromXZ(direction,l.s.up)
+  local rot={Pitch=r.Pitch,Yaw=r.Yaw,Roll=r.Roll}
+  local actor=world:SpawnActor(v.cls,a,rot)
+  assert(valid(actor),"belt anchor unavailable")
+  h.actor=actor
+  actor:SetActorEnableCollision(false)
+  actor.StaticMeshComponent:SetMobility(2)
+  actor:K2_SetActorLocationAndRotation(a,rot,false,{},true)
+  h.plan=B.layout(l.len,l.s.tier,h.detail,l.s.mode=="crane")
+  h.parts=0
+  for _,group in pairs(h.plan.groups) do
+    local m=component(v,h,true)
+    m:SetStaticMesh(group.round and valid(v.drum) and v.drum or v.cube)
+    local mat=m:CreateDynamicMaterialInstance(0,v.material,FName("None"))
+    if valid(mat) then
+      tint(mat,group.color)
+      if group.color=="ready" then h.light=mat end
+    end
+    if group.moving then h.treads=m end
+    for _,p in ipairs(group) do
+      local tr=v.math:MakeTransform({X=p[1],Y=p[2],Z=p[3]},
+        {Pitch=p[7],Yaw=p[8],Roll=p[9]},{X=p[4],Y=p[5],Z=p[6]})
+      m:AddInstance(tr,false)
+    end
+    h.parts=h.parts+1
+  end
+  h.plan.groups=nil
+end
+local function shift(m,x,z)
+  m:K2_SetRelativeLocation({X=x,Y=0,Z=z},false,{},true)
+end
+-- Borrow the live nugget's visible component. No inventory actors or physics.
+local function bind(v,h,i,x)
+  local source=x.item.StaticMesh
+  if not valid(source) or not valid(source.StaticMesh) then return end
+  if not source:IsVisible() and not v.hidden[x.id] then return end
+  local t=h.cargo[i]
+  if not t then
+    local m=component(v,h,false)
+    m:K2_SetRelativeRotation({Pitch=0,Yaw=0,Roll=180},false,{},true)
+    m:SetRelativeScale3D({X=.77,Y=.77,Z=.77})
+    t={mesh=m};h.cargo[i]=t
+  end
+  if t.id~=x.id then
+    local mesh=source.StaticMesh
+    local box=mesh:GetBoundingBox()
+    t.z=h.plan.top+box.Max.Z*.77-2
+    if not valid(t.mesh.StaticMesh) or t.mesh.StaticMesh:GetAddress()~=mesh:GetAddress() then
+      if not t.mesh:SetStaticMesh(mesh) then return end
+    end
+    for j=0,source:GetNumMaterials()-1 do t.mesh:SetMaterial(j,source:GetMaterial(j)) end
+    t.id=x.id
+    t.mesh:SetVisibility(true,false)
+  end
+  v.visible[x.id]=true
+  if source:IsVisible() then
+    v.hidden[x.id]=source
+    source:SetVisibility(false,false)
+  end
+  return t
+end
+local function sync(v,h,l,now,limit)
+  local jam=not l.t.empty
+  if h.jam~=jam and valid(h.light) then tint(h.light,jam and "stop" or "ready") end
+  h.jam=jam
+  local entries=l.traffic or {}
+  local byId={}
+  for _,x in ipairs(l.s.items) do byId[x.id]=x end
+  local n=0
+  h.sample=now
+  for i,e in ipairs(entries) do
+    if n>=limit or not h.treads then break end
+    local x=byId[e.id]
+    if x and valid(x.item) and B.position(h.plan,e.start,e.finish,now,i) then
+      local t=bind(v,h,n+1,x)
+      if t then
+        t.start=e.start;t.finish=e.finish;t.index=i
+        n=n+1
+      end
+    end
+  end
+  for i=n+1,#h.cargo do
+    local t=h.cargo[i]
+    if t.id then t.mesh:SetVisibility(false,false);t.id=nil end
+  end
+  h.active=n
+  h.stall=entries[1] and entries[1].finish
+  return n
+end
+function V.animate(v,now)
+  for _,h in pairs(v.spans or {}) do
+    if valid(h.actor) and valid(h.treads) then
+      local dt=math.max(0,math.min(now-h.last,.16))
+      h.last=now
+      if not h.stall or now<h.stall then
+        h.phase=(h.phase+dt*h.speed)%h.plan.pitch
+        shift(h.treads,h.phase-h.plan.pitch/2,0)
+      end
+      for i=1,h.active do
+        local t=h.cargo[i]
+        local clock=h.stall and h.stall<=h.sample and h.sample or now
+        local x=B.position(h.plan,t.start,t.finish,clock,t.index)
+        if x and t.at~=x and valid(t.mesh) then shift(t.mesh,x,t.z);t.at=x end
+      end
+    end
+  end
 end
 function V.draw(v,world,pc,routes,now,quality,R)
   if quality==0 or not valid(pc) or not valid(pc.Pawn) or #routes==0 then
-    if v.pool and next(v.pool) then V.clear(v) end;return 0
+    V.clear(v);return 0
   end
-  if not valid(v.cls) or not valid(v.cube) then
-    v.cls=StaticFindObject("/Script/Engine.StaticMeshActor")
-    v.cube=StaticFindObject("/Engine/BasicShapes/Cube.Cube")
-    v.ball=StaticFindObject("/Engine/BasicShapes/Sphere.Sphere")
-    v.material=StaticFindObject("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")
-    v.math=StaticFindObject("/Script/Engine.Default__KismetMathLibrary")
-  end
-  if not valid(v.cube) or not valid(v.cls) or not valid(v.math) then return 0 end
-  v.world=world;v.pool=v.pool or {}
+  if (not valid(v.cls) or not valid(v.cube) or not valid(v.material)) and not init(v) then v.cls=nil;return 0 end
+  v.spans=v.spans or {}
+  v.hidden=v.hidden or {};v.visible={}
   local here=pc.Pawn:K2_GetActorLocation()
   local list={}
   for _,l in ipairs(routes) do
     l.dist=math.min(R.distance(here,l.s.pos),R.distance(here,l.t.pos))
     if l.dist<5000 then list[#list+1]=l end
   end
-  table.sort(list,function(a,b) return a.dist<b.dist end)
-  local n=0
+  table.sort(list,function(a,b)return a.dist<b.dist end)
+  local budget=quality==1 and 8 or 24
+  local keep={}
+  local n,created=0,0
   for i=1,math.min(#list,quality==1 and 8 or 16) do
     local l=list[i]
-    local crane=l.s.mode=="crane"
-    local height=crane and 300 or 62
-    local a,b=plus(l.s.pos,l.s.up,height),plus(l.t.pos,l.t.up,height)
-    local axis=diff(b,a)
-    local r=v.math:MakeRotFromXZ(axis,l.s.up)
-    local rot={Pitch=r.Pitch,Yaw=r.Yaw,Roll=r.Roll}
-    local side=v.math:GetRightVector(rot)
-    local up=v.math:GetUpVector(rot)
-    local len=math.max(R.distance(a,b),1)
-    local mid=plus(a,axis,0.5)
-    local function part(x,y,z,at,shade,rotation)
-      n=n+1;render(v,n,v.cube,at,rotation or rot,{X=x/100,Y=y/100,Z=z/100},shade)
+    local h=v.spans[l.key]
+    local detail=0
+    if i<=(quality==1 and 3 or 7) and l.dist<((h and h.detail>0) and 2450 or 2200) then
+      detail=i<=(quality==1 and 1 or 3) and l.dist<1600 and 2 or 1
     end
-    if crane then
-      part(len,32,28,mid,amber)
-      for _,j in ipairs({a,b}) do part(24,24,height,plus(j,up,-height/2),graphite) end
-    else
-      part(len,92,16,mid,graphite)
-      if l.dist<2600 then
-        for _,sign in ipairs({-1,1}) do part(len,9,24,plus(mid,side,sign*48),snow) end
-        part(len,106,9,plus(mid,up,-10),blue)
-        if len>280 then
-          for _,sign in ipairs({-1,1}) do
-            local dir=plus({X=axis.X/len,Y=axis.Y/len,Z=axis.Z/len},side,sign*0.9)
-            local turn=v.math:MakeRotFromXZ(dir,up)
-            part(45,12,2,plus(plus(mid,side,-sign*13),up,9),l.t.empty and amber or aqua,
-              {Pitch=turn.Pitch,Yaw=turn.Yaw,Roll=turn.Roll})
-          end
-        end
-      end
+    if h and (not valid(h.actor) or h.detail~=detail or R.distance(h.a,l.s.pos)>6 or R.distance(h.b,l.t.pos)>6) then
+      destroy(h);v.spans[l.key]=nil;h=nil
     end
-    if quality>1 and l.dist<=1800 and valid(v.ball) then
-      local count=math.min(3,#l.s.items)
-      for j=1,count do
-        local phase=(now*R.levels[l.s.tier].speed*100/len+j/count)%1
-        if not l.t.empty then phase=1-0.09*j end
-        n=n+1;render(v,n,v.ball,plus(plus(a,axis,phase),up,crane and -38 or 30),rot,
-          {X=0.42,Y=0.42,Z=0.42},aqua)
-      end
+    if not h and created<1 then
+      h={a=l.s.pos,b=l.t.pos,detail=detail,cargo={},active=0,last=now,phase=0,speed=100*R.levels[l.s.tier].speed}
+      v.spans[l.key]=h
+      local ok,msg=pcall(build,v,h,l,world)
+      if not ok then destroy(h);v.spans[l.key]=nil;error(msg) end
+      h.speed=h.speed*math.max(.1,(h.plan.to-h.plan.from-92)/l.len)
+      created=created+1
+    end
+    if h then
+      keep[l.key]=true
+      local count=sync(v,h,l,now,budget)
+      budget=budget-count
+      n=n+h.parts+count
     end
   end
-  for i,t in pairs(v.pool) do if i>n then
-    if valid(t.actor) then t.actor:K2_DestroyActor() end
-    v.pool[i]=nil
-  end end
+  for k,h in pairs(v.spans) do if not keep[k] then destroy(h);v.spans[k]=nil end end
+  for id in pairs(v.hidden) do if not v.visible[id] then V.reveal(v,id) end end
+  V.animate(v,now)
   return n
 end
 return V

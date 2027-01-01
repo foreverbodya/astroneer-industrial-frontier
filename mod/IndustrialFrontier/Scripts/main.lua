@@ -8,6 +8,23 @@ local buildings={}
 local factory
 local queues,locks,view={},{},{}
 local lastWorld,lastCount,lastTrade,lastScan
+local handle,failures,animation
+local function animate()
+  if not view.clock then return end
+  local ok,msg=pcall(function()
+    if view.context:IsValid() then V.animate(view,view.clock:GetTimeSeconds(view.context)) end
+  end)
+  if not ok then
+    print("[IF] Animation paused: "..tostring(msg).."\n")
+    CancelDelayedAction(animation)
+    animation=false
+  end
+end
+local function previewOnly() return false end
+local function transfer(id,link)
+  V.reveal(view,id)
+  return A.move(id,link)
+end
 local function run()
   local game=StaticFindObject("/Script/Engine.Default__GameplayStatics")
   local instance=FindFirstOf("GameInstance")
@@ -24,6 +41,7 @@ local function run()
   if worldId~=lastWorld then
     if not A.init() then return end
     H.stop(factory)
+    V.clear(view)
     factory=auth and cfg.production and H.new(dir,cfg) or nil
     queues,locks,view={},{},{}
     buildings={}
@@ -33,7 +51,7 @@ local function run()
   local now=game:GetTimeSeconds(context)
   if not auth then
     if cfg.quality==0 and not cfg.structures then return end
-    local interval=cfg.quality==0 and 0.5 or cfg.quality==1 and 0.25 or 0
+    local interval=cfg.quality==0 and 0.5 or 0
     if now>=lastScan and now-lastScan<interval then return end
     lastScan=now
   end
@@ -69,11 +87,17 @@ local function run()
     if auth then
       local q=queues[l.key] or {}
       keep[l.key]=q
-      local result=R.step(q,l,now,A.move)
+      local result=R.step(q,l,now,transfer)
+      l.traffic=q.entries
       if result=="fault" and not q.reported then
         q.reported=true
         print("[IF] Ambiguous transfer, stopped "..l.key.."\n")
       elseif cfg.verbose and result=="delivered" then print("[IF] Delivered "..l.key.."\n") end
+    elseif l.s.mode=="belt" then
+      local q=queues[l.key] or {}
+      keep[l.key]=q
+      R.step(q,l,now,previewOnly)
+      l.traffic=q.entries
     end
   end
   queues=keep
@@ -83,12 +107,16 @@ local function run()
   end
   if pc:IsValid() and pc:IsLocalController() then
     local drawn=V.draw(view,world,pc,links,now,cfg.quality,R)
+    view.clock=drawn>0 and game or nil
+    view.context=context
+    if drawn>0 and animation==nil then
+      animation=LoopInGameThreadWithDelay(cfg.quality==1 and 33 or 16,animate)
+    end
     if cfg.verbose and view.count~=drawn then
       view.count=drawn;print("[IF] Local parts "..drawn.."\n")
     end
   end
 end
-local handle,failures
 failures=0
 handle=LoopInGameThreadWithDelay(100,function()
   local ok,msg=pcall(run)
@@ -100,6 +128,7 @@ handle=LoopInGameThreadWithDelay(100,function()
     pcall(V.clear,view)
     print("[IF] Paused after repeated errors.\n")
     CancelDelayedAction(handle)
+    if animation then CancelDelayedAction(animation) end
   end
 end)
 print("[IF] Industrial Frontier loaded\n")

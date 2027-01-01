@@ -1,5 +1,5 @@
 return {
-  quality=1,   -- 0 off, 1 up to 8 spans, 2 up to 16 spans with traffic indicators
+  quality=1,   -- 0 off, 1 up to 8 spans / 8 loads, 2 up to 16 spans / 24 loads
   range=20,    -- metres
   priced=true, -- extension modules beyond 5 m
   maxRacks=128,

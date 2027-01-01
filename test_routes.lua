@@ -61,3 +61,42 @@ for tier=1,3 do
   assert(#R.match({s,t},2000,true)==1)
 end
 print("OK: installed extensions on either end, all tiers, no crane surcharge")
+-- An accumulated 90 s outage must not discharge the entire belt in a burst.
+s,t=port("a","out",0),port("b","in",800)
+q={};l=links()[1]
+for i=1,4 do s.items[i]={id=i} end
+for i=0,3 do assert(R.step(q,l,i,move)=="moving") end
+assert(R.step(q,l,4,move)=="full")
+for i=5,94 do assert(R.step(q,l,i,move)=="full") end
+t.empty=true
+for j=0,3 do
+  assert(R.step(q,l,95+j,move)=="delivered")
+  assert(#t.items==j+1 and t.items[j+1].id==j+1)
+  if j<3 then assert(R.step(q,l,95.1+j,move)=="moving") end
+end
+local B=dofile("mod/IndustrialFrontier/Scripts/belt.lua")
+for _,cm in ipairs({50,220,285,400,804,1087,2000}) do
+  for detail=0,2 do
+    local plan=B.layout(cm,3,detail,false)
+    local groups=0
+    for _,g in pairs(plan.groups) do
+      groups=groups+1
+      assert(B.palette[g.color])
+      for _,p in ipairs(g) do
+        assert(p[4]>0 and p[5]>0 and p[6]>0)
+      end
+    end
+    assert(groups<=12)
+    if plan.pitch then
+      local last=math.huge
+      for j=1,6 do
+        local x=B.position(plan,0,4,10,j)
+        if x then
+          assert(x>plan.from and x<plan.to and last-x>=116.99)
+          last=x
+        end
+      end
+    end
+  end
+end
+print("OK: jam recovery cadence, span geometry, batch bounds and cargo spacing")
