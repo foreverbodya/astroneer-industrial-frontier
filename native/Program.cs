@@ -16,7 +16,7 @@ const string button = "Components/Actuators/Actuator_Button";
 const string buttonIT = items + "Actuators/Actuator_Button_IT";
 const string metal = "Intermediates/", alloy = "Composites/";
 var types = new (string id,string title,string hint,string first,string second,int cost,bool small)[] {
-    ("IF_Roll","Конвейер","Установите на платформу и перенесите в гнездо другой платформы","Minables/Compound",metal+"Aluminum",0,true),
+    ("IF_Roll","Конвейер","Поставьте между платформами. Подключите жёлтый крюк к источнику и голубой к приёмнику","Minables/Compound",metal+"Aluminum",0,true),
     ("IF_Junction","Разъединитель","Один вход, до трёх выходов по очереди",metal+"Aluminum",metal+"Copper",0,false),
     ("IF_Sorter","Соединитель","До трёх входов и один выход",metal+"Aluminum",metal+"Glass",0,false),
     ("IF_Logic","Программируемый","Меняйте направление лент и установите фильтры",alloy+"NanoCarbonAlloy",alloy+"Diamond",0,false),

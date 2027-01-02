@@ -119,3 +119,15 @@ assert(math.abs(q.entries[1].finish-20-finish)<.001)
 N.power(power,{},{})
 assert(grid.net==0)
 print("Power OK: real demand, supply gate, suspended transit, release load")
+
+local source={level=0,motor=b.device,outCount=2,edges={{pair=1},{pair=2}}}
+local target={level=0,edges={}}
+local line={s={node=source},t={node=target}}
+local loads={}
+for _,actual in ipairs({0,-2,-1,0,-2}) do
+  grid.NetActualLoad=actual
+  loads=N.power(loads,{source,target},{line},true,{},2,nil,nil,0,1)
+  assert(grid.net==-2 and line.offline==(actual~=-2))
+end
+N.power(loads,{},{});assert(grid.net==0)
+print("OK: independent drive load, brownout, blackout, restart and release")

@@ -32,7 +32,7 @@ local function slots(n,c,A,mode)
       if cartridges[j] then output=j;n.filters[j]={} end
       -- Keep the last upper slot free for through traffic even at 3 filters.
       -- On this rack the upper row starts above slot 2 and wraps to slot 1.
-      if j<4 or cartridges[4] then samples[({8,5,6,7})[j]]=output end
+      if j<4 or cartridges[4] then samples[({8,5,6,7})[j]]=output or 0 end
     end
   end
   for i=1,#list do
@@ -44,7 +44,9 @@ local function slots(n,c,A,mode)
       local index=label:match("^ChildSlot(%d*)$")
       local sample=index and samples[(tonumber(index) or 0)+1]
       if sample then
-        if valid(item) and name(item:GetClass()):match("^ResourceNugget") then n.filters[sample][kind(item)]=true end
+        if sample>0 and valid(item) and name(item:GetClass()):match("^ResourceNugget") then n.filters[sample][kind(item)]=true end
+      elseif mode=="program" and index and (tonumber(index) or 0)<3 then
+        -- Dedicated cartridge sockets must stay free even on a saturated network.
       elseif not A.tools:IsSlotReserved(ref) then
         if not valid(item) then
           if mode~="can" or label=="InputSlot" then n.space[#n.space+1]=ref end
@@ -62,6 +64,7 @@ local function inventory(n,a,A,reserved,depth)
   if class=="IF_Roll_C" then n.rolls=n.rolls+1;return end
   local level=routers[class]
   local can=class:match("ResourceCanister")
+  if class:match("^Storage_") and not n.motor then n.motor=a end
   if not level and not can and not class:match("^Storage_") then return end
   local c=a:GetComponentByClass(A.cls)
   if not valid(c) then return end
@@ -120,7 +123,7 @@ local function node(a,A,reserved,station)
     local s=all[i]
     local label=s.Name:ToString()
     if s.bCanHoldItem and not s.bIsBodySlot and
-       ((station and label=="StorageSlot") or (not station and label:match("^Resource"))) then
+       ((station and label=="StorageSlot") or (not station and s.SlotTier>=1 and (label:match("^Resource") or s.SlotType==6))) then
       local ref={Component=c,SlotName=s.Name}
       local point=vec(A.st:GetSlotTransform(ref).Translation)
       bays[#bays+1]={index=i,pos=point,size=({80,112,205,340})[s.SlotTier] or 112}
@@ -135,7 +138,7 @@ local function node(a,A,reserved,station)
           else inventory(n,part,A,reserved,1) end
         end
       end
-      if filled<#occupied and not A.tools:IsSlotReserved(ref) and A.tools:FindFirstAvailableSubslot(ref,1,false)>=0 then
+      if (filled<#occupied or #occupied==0) and not A.tools:IsSlotReserved(ref) and A.tools:FindFirstAvailableSubslot(ref,1,false)>=0 then
         n.space[#n.space+1]=ref
       end
     end
@@ -162,7 +165,15 @@ function N.scan(A,worldId,ports,plan,here,R,P)
       end
     end
   end
-  for _,a in ipairs(FindAllOf("Breadboard_BASE_C") or {}) do consider(a,false) end
+  -- Long platforms (including Large B) inherit Platform_BASE directly.
+  local seen={}
+  for _,base in ipairs({"Platform_BASE_C","Breadboard_BASE_C"}) do
+    for _,a in ipairs(FindAllOf(base) or {}) do
+      if valid(a) and not seen[a:GetAddress()] then
+        seen[a:GetAddress()]=true;consider(a,false)
+      end
+    end
+  end
   for _,a in ipairs(FindAllOf("RailPost_Station_C") or {}) do consider(a,true) end
   table.sort(nodes,function(a,b) if a.dist==b.dist then return a.id<b.id end;return a.dist<b.dist end)
   return nodes
@@ -334,21 +345,37 @@ function N.move(A,id,l)
   return false
 end
 -- Only the authoritative world changes the load on the native power grid.
-function N.power(state,nodes,links,auth,cls,draw,plan,P,now)
+local function gridLive(actor)
+  if not valid(actor) then return false end
+  local grid=actor:GetComponentByClass(StaticFindObject("/Script/Astro.ActorStreamingPowerNodeComponent"))
+  if not valid(grid) then return false end
+  local data=grid.PowerVisualizationDataReplicated
+  return data.ConsumerDemandFulfilmentRatio>=.999
+end
+function N.power(state,nodes,links,auth,cls,draw,plan,P,now,belt)
   local keep={}
   for _,n in ipairs(nodes) do
-    if n.level==1 then
-      local comp=n.device:GetComponentByClass(cls)
+    local demand=(n.level==1 and #n.edges>0 and draw or 0)+(n.outCount or 0)*(belt or 0)
+    n.demand=demand
+    if demand>0 then
       n.offline=true
-      if valid(comp) then
-        if auth and #n.edges>0 then
-          local id=comp:GetAddress()
-          keep[id]={comp=comp,demand=-draw}
-          if comp:GetNetPowerOutput()~=-draw then comp:SetNetPowerOutput(-draw) end
+      local load=n.device or n.motor
+      local comp=load and load:GetComponentByClass(cls)
+      if valid(comp) and auth then
+        local id=comp:GetAddress()
+        local old=state[id]
+        local current=comp:GetNetPowerOutput()
+        -- Never take over a generator or a production machine.
+        if current==0 or old and old.demand==current then
+          keep[id]={comp=comp,demand=-demand}
+          if current~=-demand then comp:SetNetPowerOutput(-demand) end
+          n.offline=not (comp:IsFullySupplied() and comp.NetActualLoad<=-demand+.001)
         end
-        n.offline=not (comp:IsFullySupplied() and comp.NetActualLoad<=-draw+.001)
+      elseif auth and not n.device then
+        -- A bare platform only exposes grid telemetry, no writable consumer.
+        n.offline=not gridLive(n.actor)
       end
-    end
+    else n.offline=false end
   end
   for id,entry in pairs(state) do
     if not keep[id] and valid(entry.comp) and entry.comp:GetNetPowerOutput()==entry.demand then
@@ -357,7 +384,7 @@ function N.power(state,nodes,links,auth,cls,draw,plan,P,now)
   end
   if plan and plan.shared and plan.path then P.power(plan,nodes,now) end
   for _,l in ipairs(links) do
-    if l.s.node then l.offline=l.s.node.offline or l.t.node.offline end
+    if l.s.node then l.offline=l.s.node.offline or (l.t.node.level==1 and l.t.node.offline) end
   end
   return keep
 end

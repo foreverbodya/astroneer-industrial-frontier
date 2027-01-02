@@ -22,6 +22,14 @@ function B.layout(length,tier,detail,crane,edged)
     for _,x in ipairs({0,length}) do part("dark",x,0,145,24,24,290) end
     return plan
   end
+  if edged and detail>0 then
+    -- Side drive housing, centred along the arc and clear of the walking lane.
+    part("dark",half,77,74,89,29,53)
+    part("white",half,86,80,81,22,41)
+    part("blue",half,98,80,65,5,28)
+    part("ready",half,102,80,40,4,8)
+    for _,x in ipairs({-34,34}) do part("yellow",half+x,99,81,6,6,30) end
+  end
   if length<(edged and 180 or 285) or detail==0 then
     part("dark",half,0,87,span,122,34)
     for sign=-1,1,2 do part("white",half,sign*65,90,span,12,42) end

@@ -1,5 +1,8 @@
 -- Build from game slot transitions. One physical T1 conveyor owns one span.
 local D={}
+local H=dofile(debug.getinfo(1,"S").source:sub(2):match("(.*[/\\])").."hooks.lua")
+D.scanHooks=H.scan
+D.center=H.center
 local function valid(o)return o and o:IsValid() end
 local function name(o)return o:GetFName():ToString() end
 local function xyz(p)return {X=p.X,Y=p.Y,Z=p.Z} end
@@ -98,22 +101,27 @@ function D.refresh(d,h,now)
       if b then r.bid=b.id;plan.follow[b.id]=true end
       if a and b then
         local owner=r.owner==1 and a or b
-        local absent=r.owner and not owner.sockets[r.slot]
-        if r.owner then owner.socketsInUse[r.slot]=true end
+        local absent=r.owner and r.owner~=3 and not owner.sockets[r.slot]
+        if r.owner==3 then
+          absent=not H.match(r,a,b,h)
+        elseif r.owner then owner.socketsInUse[r.slot]=true end
         if a.moving or b.moving then
           r.settle=now+.25
           ghost(h,a.byCode[r.sa],b.byCode[r.sb],"carry"..i)
         elseif absent then
           r.missing=r.missing or now
-          if plan.write and now-r.missing>1 and owner.dist<1800 and r.seen then
+          if plan.write and now-r.missing>1 and owner.dist<1800 and (r.seen or r.owner==3 and now-r.missing>5) then
             keep=false;changed=true
           end
         else
           r.seen=true;r.missing=nil
-          if now>=(r.settle or 0) then
+          if r.deploy and now<r.deploy and a.byCode[r.sa] and b.byCode[r.sb] then
+            ghost(h,a.byCode[r.sa],b.byCode[r.sb],"deploy"..i)
+            if h.ghosts[#h.ghosts] then h.ghosts[#h.ghosts].grow=math.max(.06,1-(r.deploy-now)/.75) end
+          elseif now>=(r.settle or 0) then
             r.suspended=false
             if plan.write and (h.R.distance(a.pos,r.a)>2 or h.R.distance(b.pos,r.b)>2) then
-              r={a=a.pos,b=b.pos,aid=a.id,bid=b.id,sa=r.sa,sb=r.sb,slot=r.slot,owner=r.owner,tier=r.tier,seen=true}
+              r={a=a.pos,b=b.pos,aid=a.id,bid=b.id,sa=r.sa,sb=r.sb,slot=r.slot,owner=r.owner,hook=r.hook,tier=r.tier,seen=true}
               changed=true
             end
           end
@@ -124,6 +132,40 @@ function D.refresh(d,h,now)
   end
   if changed then P.commit(plan,rows) end
 end
+function D.connect(h,now)
+  local plan=h.plan
+  for id,pin in pairs(h.hooks or {}) do
+    local a,b=pin[1],pin[2]
+    if not pin.used and plan.write and not plan.error and #plan.records<64 then
+      if a and b and a~=b then
+        local f,g,path=propose(a,b,h)
+        if f then
+          local rows={}
+          for i,r in ipairs(plan.records) do rows[i]=r end
+          rows[#rows+1]={a=a.pos,b=b.pos,aid=a.id,bid=b.id,sa=f.code,sb=g.code,
+            owner=3,slot=1,hook=id,tier=1,seen=true,deploy=now+.75}
+          if h.P.commit(plan,rows) then
+            f.pair=#rows;g.pair=#rows
+            a.outCount=(a.outCount or 0)+1;b.inCount=(b.inCount or 0)+1
+            ghost(h,f,g,"deploy"..#rows,path);h.ghosts[#h.ghosts].grow=.06
+            print("[IF] Connected platform hooks "..f.code.." -> "..g.code.."\n")
+          end
+        elseif a.faces[1] and b.faces[1] then
+          ghost(h,a.faces[1],b.faces[1],id)
+          h.ghosts[#h.ghosts].blocked=true
+        end
+      elseif pin.actor then
+        local source=a or b
+        local p=xyz(pin.actor:K2_GetActorLocation())
+        local dest=candidate(source,p,h.nodes,h.R)
+        if dest then
+          local f,g,path=propose(a or dest,b or dest,h)
+          if f then ghost(h,f,g,id,path) end
+        end
+      end
+    end
+  end
+end
 function D.track(d,h,items,now)
   local plan=h.plan
   local byId,live={},{}
@@ -132,6 +174,7 @@ function D.track(d,h,items,now)
     local old=d[item.id]
     local a=old and byId[old.node]
     local b=item.node
+    if h.hooks and h.hooks[item.id] then a=nil;b=nil end
     if b then
       live[item.id]={node=b.id,at=now}
       if plan.write and not plan.error and a and b~=a and #plan.records<64 and not b.socketsInUse[item.slot] then
@@ -159,7 +202,7 @@ function D.track(d,h,items,now)
       if dest then
         local f,g,path=propose(a,dest,h)
         if f then ghost(h,f,g,item.id,path)
-        else ghost(h,a.faces[1],dest.faces[1],item.id);h.ghosts[#h.ghosts].blocked=true end
+        elseif a.faces[1] and dest.faces[1] then ghost(h,a.faces[1],dest.faces[1],item.id);h.ghosts[#h.ghosts].blocked=true end
       else
         local first,dist
         for _,f in ipairs(a.faces) do

@@ -69,7 +69,7 @@ function I.reverse(plan,l,P)
       or not D.allows(b,(b.inCount or 1)-1,(b.outCount or 0)+1) then return false end
   end
   rows[i]={a=r.b,b=r.a,aid=r.bid,bid=r.aid,tier=r.tier,sa=r.sb,sb=r.sa,
-    owner=r.owner and (3-r.owner),slot=r.slot,seen=r.seen}
+    owner=r.owner==3 and 3 or r.owner and (3-r.owner),slot=r.owner==3 and (3-r.slot) or r.slot,hook=r.hook,seen=r.seen}
   return P.commit(plan,rows)
 end
 local function aim(pc)

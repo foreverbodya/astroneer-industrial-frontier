@@ -41,6 +41,7 @@ local function component(v,h,instanced)
   m:SetMobility(2)
   m:SetCollisionEnabled(0)
   m:SetCastShadow(false)
+  if instanced then m:SetBoundsScale(2) end
   return m
 end
 -- Build a small two-roller cassette on the physical slot actor. The original
@@ -113,13 +114,16 @@ local function equipment(item,level)
     root:SetVisibility(false,false)
     return groups
   elseif level==0 then
-    part("metal",0,0,66,125,125,116,0,true)
-    for z=25,105,16 do part("dark",0,0,z,135,135,11,0,true) end
-    for _,z in ipairs({10,124}) do part("blue",0,0,z,151,151,14,0,true) end
-    part("white",0,0,134,115,115,10,0,true)
-    part("dark",0,0,141,81,81,10,0,true)
-    part("ready",0,0,149,43,43,10,0,true)
-    for _,s in ipairs({-1,1}) do part("yellow",s*57,0,145,21,34,10) end
+    -- Low cassette keeps both native pull handles exposed.
+    part("dark",0,0,22,101,119,38)
+    part("white",0,0,50,106,131,20)
+    part("blue",0,0,63,102,124,8)
+    part("dark",0,0,70,78,87,9)
+    for x=-30,30,15 do part("metal",x,0,76,11,79,6) end
+    for _,side in ipairs({-1,1}) do
+      part(side==1 and "yellow" or "ready",0,side*62,74,45,25,11)
+      for _,x in ipairs({-41,41}) do part("white",x,side*52,74,14,24,16) end
+    end
     root:SetVisibility(false,false)
     return groups
   elseif level then
@@ -141,9 +145,10 @@ local function equipment(item,level)
     end
     return groups
   end
-  part("dark",0,0,53,98,94,83)
-  part("white",0,0,92,116,100,14)
-  for j=-1,1 do part("yellow",j*28,0,107,14,72,16) end
+  part("dark",0,0,37,96,55,67)
+  part("white",0,0,75,109,66,21)
+  part("blue",0,0,88,84,47,7)
+  for j=-1,1 do part("yellow",j*22,0,95,11,30,7) end
   root:SetVisibility(false,false)
   return groups
 end
@@ -369,9 +374,20 @@ function V.draw(v,world,pc,routes,now,quality,R)
   local list={}
   for _,l in ipairs(routes) do
     l.dist=math.min(R.distance(here,l.s.pos),R.distance(here,l.t.pos))
+    if l.path then
+      for _,point in ipairs(l.path) do
+        local p,o=point.p,l.path.origin
+        l.dist=math.min(l.dist,math.sqrt((here.X-o.X-p.X)^2+(here.Y-o.Y-p.Y)^2+(here.Z-o.Z-p.Z)^2))
+      end
+    end
     if l.dist<5000 then list[#list+1]=l end
   end
-  table.sort(list,function(a,b)return a.dist<b.dist end)
+  table.sort(list,function(a,b)
+    local x=a.dist-(v.spans[a.key] and 55 or 0)
+    local y=b.dist-(v.spans[b.key] and 55 or 0)
+    if x==y then return a.key<b.key end
+    return x<y
+  end)
   local budget=quality==1 and 8 or 24
   local keep={}
   local n,created=0,0
@@ -382,14 +398,15 @@ function V.draw(v,world,pc,routes,now,quality,R)
     if i<=(quality==1 and 3 or 7) and l.dist<((h and h.detail>0) and 2450 or 2200) then
       detail=i<=(quality==1 and 1 or 3) and l.dist<1600 and 2 or 1
     end
-    if h and (not valid(h.actor) or h.path~=l.path or h.detail~=detail or R.distance(h.a,l.s.pos)>6 or R.distance(h.b,l.t.pos)>6) then
+    if h and (not valid(h.actor) or h.path~=l.path or R.distance(h.a,l.s.pos)>6 or R.distance(h.b,l.t.pos)>6) then
       destroy(h);v.spans[l.key]=nil;h=nil
     end
-    if not h and created<1 then
+    if (not h or h.detail~=detail) and created<1 then
+      local previous=h
       h={a=l.s.pos,b=l.t.pos,detail=detail,cargo={},active=0,last=now,phase=0,speed=100*R.levels[l.s.tier].speed}
-      v.spans[l.key]=h
       local ok,msg=pcall(build,v,h,l,world)
-      if not ok then destroy(h);v.spans[l.key]=nil;error(msg) end
+      if not ok then destroy(h);error(msg) end
+      v.spans[l.key]=h;destroy(previous)
       if not h.path then h.speed=h.speed*math.max(.1,(h.plan.to-h.plan.from-92)/l.len) end
       created=created+1
     end
@@ -429,17 +446,29 @@ function V.project(v,world,ghosts)
     keep[l.key]=true
     if valid(h.mat) then tint(h.mat,l.blocked and "stop" or "ready") end
     local function sample(t)
+      t=.5+(t-.5)*(l.grow or 1)
       if l.path then return T.world(l.path,t*l.path.len,0,0) end
       return {X=a.X+t*(b.X-a.X),Y=a.Y+t*(b.Y-a.Y),Z=a.Z+t*(b.Z-a.Z)}
     end
     local data={}
-    for i=1,16 do
-      local x,y=sample((i-1)/16),sample(i/16)
+    for i=1,24 do
+      local x,y=sample((i-1)/24),sample(i/24)
       local delta={X=y.X-x.X,Y=y.Y-x.Y,Z=y.Z-x.Z}
       local len=math.sqrt(delta.X^2+delta.Y^2+delta.Z^2)
       local p={X=(x.X+y.X)/2-h.origin.X,Y=(x.Y+y.Y)/2-h.origin.Y,Z=(x.Z+y.Z)/2-h.origin.Z}
-      local rot=v.math:MakeRotFromXZ(delta,l.s.up)
-      data[i]=v.math:MakeTransform(p,rot,{X=math.max(1,len*.71)/100,Y=1.28,Z=.09})
+      local frame=l.path and T.frame(l.path,(.5+((i-.5)/24-.5)*(l.grow or 1))*l.path.len)
+      local rot=v.math:MakeRotFromXZ(delta,frame and frame.u or l.s.up)
+      local right=frame and frame.r or l.s.node.right
+      local function beam(off,width,scale,z)
+        local pos={X=p.X+off*right.X,Y=p.Y+off*right.Y,Z=p.Z+off*right.Z}
+        data[#data+1]=v.math:MakeTransform(pos,rot,{X=math.max(1,len*scale)/100,Y=width,Z=z})
+      end
+      beam(-65,.07,1.05,.085);beam(65,.07,1.05,.085)
+      beam(0,(i==1 or i==24) and 1.34 or 1.2,.12,.04)
+      for _,sign in ipairs({-1,1}) do
+        local tip=((i-1)%4)
+        beam(sign*(36-tip*10),.12,1,.05)
+      end
     end
     if not h.ready then
       for _,t in ipairs(data) do h.mesh:AddInstance(t,false) end

@@ -37,8 +37,9 @@ function P.decode(text)
   if not n or #n>12 then return end
   local records={}
   for line in text:gmatch("[^\n]+") do
-    local base,owner,slot=line:match("^(.-) ([12]) (%d+)$")
+    local base,owner,slot=line:match("^(.-) ([123]) (%d+)$")
     if not base or not base:match("^%d %S+ %S+ %d+ %d+$") then base=line;owner=nil;slot=nil end
+    if owner=="3" and slot~="1" and slot~="2" then return end
     if slot and #slot>10 then return end
     local level,a,b,sa,sb=base:match("^([123]) (%S+) (%S+) (%d+) (%d+)$")
     if level then
@@ -129,29 +130,30 @@ function P.assign(h,ports,creative)
   end
 end
 -- Dedicated clients don't receive NetActualLoad. Send only the energized
--- splitter ends in the same local bridge as the matching route revision.
+-- powered ends in the same local bridge as the matching route revision.
 function P.power(h,nodes,now)
   local file=h.path.."_power.txt"
   if h.auth then
     local bits={}
     for _,n in ipairs(nodes) do
-      if n.level==1 and not n.offline then
+      if (n.demand or 0)>0 and not n.offline then
         for _,f in ipairs(n.edges) do bits[#bits+1]=" "..f.pair..f.role.." " end
       end
     end
     table.sort(bits)
-    local text=h.seq.."|"..table.concat(bits).."|"
-    if h.powerText~=text or file~=h.powerFile or now>=(h.powerTime or 0) then
-      if write(file,text) then h.powerText=text;h.powerFile=file;h.powerTime=now+3 end
+    local body=h.seq.."|"..table.concat(bits).."|"
+    if h.powerText~=body or file~=h.powerFile or now>=(h.powerTime or 0) then
+      if write(file,body..os.time()) then h.powerText=body;h.powerFile=file;h.powerTime=now+1 end
     end
   else
     if now>=(h.powerTime or 0) or h.powerFile~=file then
       h.powerText=read(file) or "";h.powerTime=now+.25;h.powerFile=file
     end
     local text=h.powerText or ""
-    if text:match("^(%d+)|.*|$")~=tostring(h.seq) then return end
+    local seq,ts=text:match("^(%d+)|.*|(%d+)$")
+    if seq~=tostring(h.seq) or math.abs(os.time()-tonumber(ts))>2 then return end
     for _,n in ipairs(nodes) do
-      if n.level==1 then
+      if (n.demand or 0)>0 then
         for _,f in ipairs(n.edges) do
           if text:find(" "..f.pair..f.role.." ",1,true) then n.offline=false;break end
         end

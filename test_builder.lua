@@ -81,3 +81,43 @@ assert(#open().records==1)
 name="another"
 assert(#open().records==0)
 print("OK: IFB3 save recovery")
+
+-- The layout of Large Platform B is one central T3 and two side T2 bays.
+local function hookScene(now,connected)
+  local left,right=pad("source",0,0),pad("largeB",1200,0)
+  N.faces(right,{{pos=right.pos,index=1,size=205},{pos=v(1200,800,120000),index=2,size=112},
+    {pos=v(1200,-800,120000),index=3,size=112}})
+  h.nodes={left,right};h.ghosts={};h.hooks={}
+  if connected then h.hooks.sensor={id="sensor",left,right} end
+  D.refresh({},h,now)
+  local ports={}
+  N.attach(h.nodes,plan,P,ports)
+  D.connect(h,now)
+  return R.match(ports,2000,true)
+end
+plan.records={}
+assert(#hookScene(1,true)==0 and #plan.records==1 and #h.ghosts==1)
+assert(#hookScene(1.4,true)==0 and h.ghosts[1].grow>.4)
+local installed=hookScene(2,true)
+assert(#installed==1 and plan.records[1].owner==3)
+assert(I.reverse(plan,installed[1],h.P))
+plan.records=P.decode(P.encode(plan.records,100))
+assert(plan.records[1].slot==2)
+local reversed=hookScene(3,true)
+assert(#reversed==1 and reversed[1].s.node.id=="largeB")
+assert(#hookScene(4,false)==0 and #hookScene(6,false)==0 and #plan.records==0)
+local H=module("hooks")
+local targets={a={},b={}}
+local conn={Cables={},Connectors={}}
+for i,key in ipairs({"ReactionSlot","IFHook"}) do
+  local actor={IsValid=function()return true end,GetFName=function()
+    return {ToString=function()return i==1 and "a" or "b" end}end}
+  conn.Cables[i]={bInUse=true,SourceSlot={SlotName={ToString=function()return key end}}}
+  conn.Connectors[3-i]={ParentCable=i-1,bInUse=true,TargetSlot={Component={
+    IsValid=function()return true end,GetOwner=function()return actor end}}}
+end
+local pins=H.read(conn,targets)
+assert(pins[1]==targets.a and pins[2]==targets.b)
+conn.Connectors[1].bInUse=false
+assert(not H.read(conn,targets)[2])
+print("OK: dual hook order, deploy, reversal, reload and removal on large B")

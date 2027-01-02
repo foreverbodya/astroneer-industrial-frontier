@@ -41,7 +41,7 @@ local function carry()
 end
 local u,plan,ghost={},nil,{}
 local view={}
-local placement={}
+local placement,hooks,centers={},{},{}
 local function aim(pc,links,now)
   if pc.Pawn:IsValid() then
     local ok,msg=pcall(function()
@@ -108,7 +108,7 @@ local function run()
     u,plan,ghost={},P.new(dir,cfg,auth),{}
     factory=auth and cfg.production and H.new(dir,cfg) or nil
     queues,locks,view={},{},{}
-    paths={};routing={};nodes={}
+    paths={};routing={};nodes={};hooks={};centers={}
     buildings={}
     lastWorld=worldId; lastCount=nil; lastTrade=-10;lastScan=-10
     print("[IF] World ready. Authority="..tostring(auth).."\n")
@@ -122,6 +122,7 @@ local function run()
   local racks=FindAllOf("Storage_Medium_C") or {}
   if #racks>cfg.maxRacks then
     power=N.power(power,{},{})
+    centers=Placement.center(centers,plan,{},{},R.track)
     W.clear(walk)
     V.clear(ghost);Tooltip.hide(u)
     if lastCount~=-1 then print("[IF] Rack budget exceeded. Automation paused.\n") end
@@ -155,19 +156,22 @@ local function run()
   for i,p in ipairs(ports) do endpoints[i]=p end
   local rolls=FindAllOf("IF_Roll_C") or {}
   local here=localPlayer and pc.Pawn:IsValid() and pc.Pawn:K2_GetActorLocation()
-  local ghosts={}
+  local ghosts,pins={},{}
   nodes={}
   if #rolls>0 or inspecting then
     nodes=N.scan(A,worldId,ports,plan,#rolls>0 and here,R,P)
     local h={A=A,R=R,N=N,P=P,plan=plan,cfg=cfg,nodes=nodes,ghosts=ghosts}
     local items=Placement.collect(rolls,nodes,worldId)
+    hooks=Placement.scanHooks(hooks,rolls,h,worldId)
+    pins=h.hooks
     Placement.refresh(placement,h,now)
     N.attach(nodes,plan,P,endpoints)
-    if here and plan.write then placement=Placement.track(placement,h,items,now) end
+    if here and plan.write then Placement.connect(h,now);placement=Placement.track(placement,h,items,now) end
   else placement={} end
   local links=R.match(endpoints,cfg.range*100,cfg.priced,paths,now,A.terrain,cfg.verbose and report)
   N.allocate(links,false)
-  power=N.power(power,nodes,links,auth,powerClass,cfg.splitterPower or 2,plan,P,now)
+  if auth then centers=Placement.center(centers,plan,pins,links,R.track) end
+  power=N.power(power,nodes,links,auth,powerClass,cfg.splitterPower or 2,plan,P,now,cfg.beltPower or 1)
   routing=N.dispatch(nodes,queues,routing,now,cfg.rules)
   if here then V.project(ghost,world,ghosts) end
   local keep={}
@@ -224,6 +228,7 @@ handle=LoopInGameThreadWithDelay(100,function()
   if failures==1 then print("[IF] Tick failed: "..tostring(msg).."\n") end
   if failures>=3 then
     pcall(H.stop,factory)
+    pcall(Placement.center,centers,plan,{},{},R.track)
     pcall(N.power,power,{},{})
     pcall(V.clear,view)
     pcall(V.clear,ghost)
