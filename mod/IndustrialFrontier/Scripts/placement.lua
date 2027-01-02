@@ -1,4 +1,4 @@
--- Build from game slot transitions. One physical T1 conveyor owns one span.
+-- Legacy slot ownership is read only. New lines require a confirmed branch.
 local D={}
 local H=dofile(debug.getinfo(1,"S").source:sub(2):match("(.*[/\\])").."hooks.lua")
 D.scanHooks=H.scan
@@ -56,26 +56,20 @@ function D.available(a,b)
   return D.allows(a,a.inCount or 0,(a.outCount or 0)+1)
     and D.allows(b,(b.inCount or 0)+1,b.outCount or 0)
 end
-local function propose(a,b,h)
+local function propose(a,b,h,checks,now,force)
   if not a or not b or a==b or a.moving or b.moving or not D.available(a,b) then return end
   for _,p in ipairs(h.N.options(a,b,h.R.track,h.cfg.range*100)) do
     local path=h.R.track.build(p.s,p.t,h.cfg.range*100)
-    if path and h.R.track.clear(path,function(x,y)return h.A.terrain(p.s,x,y)end) then
-      return p.s,p.t,path
-    end
-  end
-end
-local function candidate(a,pos,nodes,R)
-  local best,chosen=420
-  for _,n in ipairs(nodes) do
-    if n~=a then
-      for _,f in ipairs(n.faces) do
-        local d=R.distance(pos,f.pos)
-        if d<best then best=d;chosen=n end
+    if path then
+      local key=table.concat({a.id,b.id,p.s.code,p.t.code},"/")
+      local check=checks[key]
+      if force or not check or now>=check.untilTime then
+        check={clear=h.R.track.clear(path,function(x,y)return h.A.terrain(p.s,x,y)end),untilTime=now+.5}
+        checks[key]=check
       end
+      if check.clear then return p.s,p.t,path end
     end
   end
-  return chosen
 end
 local function ghost(h,f,g,key,path)
   if not f or not g then return end
@@ -132,89 +126,51 @@ function D.refresh(d,h,now)
   end
   if changed then P.commit(plan,rows) end
 end
-function D.connect(h,now)
+local function problem(a,b)
+  if a.modules>1 or b.modules>1 then return "Один узел на платформу" end
+  if b.level==1 and (b.inCount or 0)>0 then return "Единственный вход разъединителя занят" end
+  if a.level==2 and (a.outCount or 0)>0 then return "Единственный выход соединителя занят" end
+  return "Нет свободного входа или выхода"
+end
+function D.connect(h,now,request)
   local plan=h.plan
+  local previous=plan.previewChecks or {}
+  plan.previewChecks={}
   for id,pin in pairs(h.hooks or {}) do
     local a,b=pin[1],pin[2]
-    if not pin.used and plan.write and not plan.error and #plan.records<64 then
-      if a and b and a~=b then
-        local f,g,path=propose(a,b,h)
+    if pin.used then pin.status="Лента установлена"
+    elseif not pin.status and a and b and a~=b then
+      if not plan.write or plan.error then pin.status="Нет доступа к схеме"
+      elseif #plan.records>=64 then pin.status="Достигнут лимит линий"
+      elseif a.moving or b.moving then pin.status="Поставьте обе платформы"
+      elseif not D.available(a,b) then pin.status=problem(a,b)
+      else
+        local checks=previous[id] or {}
+        plan.previewChecks[id]=checks
+        local f,g,path=propose(a,b,h,checks,now,request and request.id==id)
         if f then
-          local rows={}
-          for i,r in ipairs(plan.records) do rows[i]=r end
-          rows[#rows+1]={a=a.pos,b=b.pos,aid=a.id,bid=b.id,sa=f.code,sb=g.code,
-            owner=3,slot=1,hook=id,tier=1,seen=true,deploy=now+.75}
-          if h.P.commit(plan,rows) then
-            f.pair=#rows;g.pair=#rows
-            a.outCount=(a.outCount or 0)+1;b.inCount=(b.inCount or 0)+1
-            ghost(h,f,g,"deploy"..#rows,path);h.ghosts[#h.ghosts].grow=.06
-            print("[IF] Connected platform hooks "..f.code.." -> "..g.code.."\n")
-          end
-        elseif a.faces[1] and b.faces[1] then
-          ghost(h,a.faces[1],b.faces[1],id)
-          h.ghosts[#h.ghosts].blocked=true
-        end
-      elseif pin.actor then
-        local source=a or b
-        local p=xyz(pin.actor:K2_GetActorLocation())
-        local dest=candidate(source,p,h.nodes,h.R)
-        if dest then
-          local f,g,path=propose(a or dest,b or dest,h)
-          if f then ghost(h,f,g,id,path) end
-        end
-      end
-    end
-  end
-end
-function D.track(d,h,items,now)
-  local plan=h.plan
-  local byId,live={},{}
-  for _,n in ipairs(h.nodes) do byId[n.id]=n end
-  for _,item in ipairs(items) do
-    local old=d[item.id]
-    local a=old and byId[old.node]
-    local b=item.node
-    if h.hooks and h.hooks[item.id] then a=nil;b=nil end
-    if b then
-      live[item.id]={node=b.id,at=now}
-      if plan.write and not plan.error and a and b~=a and #plan.records<64 and not b.socketsInUse[item.slot] then
-        local f,g=propose(a,b,h)
-        if f then
-          local rows={}
-          for _,r in ipairs(plan.records) do rows[#rows+1]=r end
-          rows[#rows+1]={a=a.pos,b=b.pos,aid=a.id,bid=b.id,sa=f.code,sb=g.code,
-            owner=2,slot=item.slot,tier=1,seen=true}
-          if h.P.commit(plan,rows) then
-            b.socketsInUse[item.slot]=true
-            f.pair=#rows;g.pair=#rows
-            a.outCount=(a.outCount or 0)+1;b.inCount=(b.inCount or 0)+1
-            print("[IF] Conveyor installed "..f.code.." -> "..g.code.."\n")
+          pin.ready=true
+          pin.status=("1 → 2   /   %.1f м   /   питание на столе 1"):format(path.len/100)
+          if request and request.id==id and request.a==a.id and request.b==b.id then
+            local rows={}
+            for i,r in ipairs(plan.records) do rows[i]=r end
+            rows[#rows+1]={a=a.pos,b=b.pos,aid=a.id,bid=b.id,sa=f.code,sb=g.code,
+              owner=3,slot=1,hook=id,tier=1,seen=true,deploy=now+.75}
+            if h.P.commit(plan,rows) then
+              pin.ready=false;pin.used=true;pin.status="Монтаж"
+              f.pair=#rows;g.pair=#rows
+              a.outCount=(a.outCount or 0)+1;b.inCount=(b.inCount or 0)+1
+              ghost(h,f,g,"deploy"..#rows,path);h.ghosts[#h.ghosts].grow=.06
+              print("[IF] Confirmed branch "..f.code.." -> "..g.code.."\n")
+            else pin.status="Не удалось сохранить линию" end
+          else
+            h.ghosts[#h.ghosts+1]={key=id,s=f,t=g,path=path}
           end
         else
-          print("[IF] No valid free conveyor faces or port limit reached\n")
-        end
-      end
-    elseif a and item.loose then
-      if now-old.at<.35 then live[item.id]=old end
-    elseif a then
-      live[item.id]={node=a.id,at=now}
-      local dest=candidate(a,item.pos,h.nodes,h.R)
-      if dest then
-        local f,g,path=propose(a,dest,h)
-        if f then ghost(h,f,g,item.id,path)
-        elseif a.faces[1] and dest.faces[1] then ghost(h,a.faces[1],dest.faces[1],item.id);h.ghosts[#h.ghosts].blocked=true end
-      else
-        local first,dist
-        for _,f in ipairs(a.faces) do
-          local dx=h.R.distance(item.pos,f.pos)
-          if not f.pair and (not dist or dx<dist) then first=f;dist=dx end
-        end
-        if first and dist>90 and dist<2600 then
-          h.ghosts[#h.ghosts+1]={key=item.id,s=first,t={pos=item.pos,up=a.up},blocked=dist>h.cfg.range*100}
+          pin.status="Проверьте свободные грани, рельеф, уклон и длину 1,4–20 м"
         end
       end
     end
   end
-  return live
 end
 return D

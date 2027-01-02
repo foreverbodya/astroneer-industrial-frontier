@@ -143,8 +143,6 @@ function V.equipment(v,pc,now,R,nodes,A)
   v.nextDevice=now+.35
   local here=pc.Pawn:K2_GetActorLocation()
   local seen={}
-  local held=pc.Pawn.HeldItem
-  local tool=valid(held) and held:GetClass():GetFName():ToString()
   local mounted={}
   for _,n in ipairs(nodes) do if n.device then mounted[n.device:GetAddress()]=n end end
   for i,class in ipairs({"IF_Roll_C","IF_Junction_C","IF_Sorter_C","IF_Logic_C","IF_Filter_C"}) do
@@ -156,7 +154,6 @@ function V.equipment(v,pc,now,R,nodes,A)
         seen[id]=part
         local visible=i==1 or i==5 or not a.REP_ShouldExpand
         if i>=2 and i<=4 and part.groups then
-          visible=visible and tool~="IF_Roll_C" and not (i==4 and tool=="IF_Filter_C")
           if part.visible~=visible then shell(a,A,visible) end
           if visible then signal(part,a,mounted[id]) end
         end

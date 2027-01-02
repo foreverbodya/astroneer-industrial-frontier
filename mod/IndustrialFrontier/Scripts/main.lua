@@ -45,8 +45,6 @@ local placement,hooks,centers={},{},{}
 local function aim(pc,links,now)
   if pc.Pawn:IsValid() then
     local ok,msg=pcall(function()
-      recipes(u,pc)
-      V.equipment(view,pc,now,R,nodes,A)
       I.update(u,pc,view,links,A,R,plan,P,now)
       Tooltip.show(u,view)
     end)
@@ -54,6 +52,13 @@ local function aim(pc,links,now)
       u.hover=nil
       if not u.aimError then u.aimError=true;print("[IF] Cursor error "..tostring(msg).."\n") end
     end
+  end
+end
+local focusLoop,focus
+local function updateFocus()
+  local f=focus
+  if f and f.pc:IsValid() and f.world:IsValid() and f.pc:IsLocalController() then
+    aim(f.pc,f.links,f.clock:GetTimeSeconds(f.world))
   end
 end
 local buildings={}
@@ -86,6 +91,7 @@ local function run()
   local game=StaticFindObject("/Script/Engine.Default__GameplayStatics")
   local instance=FindFirstOf("GameInstance")
   if not instance:IsValid() then return end
+  focus=nil
   local pc=game:GetPlayerController(instance,0)
   local gm=FindFirstOf("AstroGameMode")
   local auth=gm:IsValid() and gm:HasAuthority()
@@ -102,7 +108,7 @@ local function run()
     V.clear(view)
     V.clear(ghost)
     Tooltip.hide(u)
-    placement={}
+    focus=nil;placement={}
     power=N.power(power,{},{})
     powerClass=StaticFindObject("/Script/Astro.PowerComponent")
     u,plan,ghost={},P.new(dir,cfg,auth),{}
@@ -121,6 +127,7 @@ local function run()
   local cranes,trade=false,false
   local racks=FindAllOf("Storage_Medium_C") or {}
   if #racks>cfg.maxRacks then
+    focus=nil
     power=N.power(power,{},{})
     centers=Placement.center(centers,plan,{},{},R.track)
     W.clear(walk)
@@ -162,12 +169,12 @@ local function run()
   if nearby or inspecting or #rolls>0 then
     nodes=N.scan(A,worldId,ports,plan,nearby and here,R,P)
     local h={A=A,R=R,N=N,P=P,plan=plan,cfg=cfg,nodes=nodes,ghosts=ghosts}
-    local items=Placement.collect(rolls,nodes,worldId)
+    Placement.collect(rolls,nodes,worldId)
     hooks=Placement.scanHooks(hooks,rolls,h,worldId)
     pins=h.hooks
     Placement.refresh(placement,h,now)
     N.attach(nodes,plan,P,endpoints)
-    if here and plan.write then Placement.connect(h,now);placement=Placement.track(placement,h,items,now) end
+    if here then Placement.connect(h,now,u.build) end
   else placement={} end
   local links=R.match(endpoints,cfg.range*100,cfg.priced,paths,now,A.terrain,cfg.verbose and report)
   N.allocate(links,false)
@@ -210,7 +217,12 @@ local function run()
   end
   if pc:IsValid() and pc:IsLocalController() then
     local drawn=V.draw(view,world,pc,links,now,cfg.quality,R)
-    aim(pc,links,now)
+    recipes(u,pc)
+    V.equipment(view,pc,now,R,nodes,A)
+    u.pins=pins;u.build=nil
+    Tooltip.modules(u,pins)
+    focus={pc=pc,world=context,clock=game,links=links}
+    if not focusLoop then focusLoop=LoopInGameThreadWithDelay(1,updateFocus) end
     view.clock=drawn>0 and game or nil
     view.context=context
     if drawn>0 and animation==nil then
@@ -228,6 +240,7 @@ handle=LoopInGameThreadWithDelay(100,function()
   failures=failures+1
   if failures==1 then print("[IF] Tick failed: "..tostring(msg).."\n") end
   if failures>=3 then
+    focus=nil
     pcall(H.stop,factory)
     pcall(Placement.center,centers,plan,{},{},R.track)
     pcall(N.power,power,{},{})

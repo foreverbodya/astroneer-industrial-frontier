@@ -16,7 +16,7 @@ const string button = "Components/Actuators/Actuator_Button";
 const string buttonIT = items + "Actuators/Actuator_Button_IT";
 const string metal = "Intermediates/", alloy = "Composites/";
 var types = new (string id,string title,string hint,string first,string second,int cost,bool small)[] {
-    ("IF_Roll","Конвейер","Поставьте между платформами. Подключите жёлтый крюк к источнику и голубой к приёмнику","Minables/Compound",metal+"Aluminum",0,true),
+    ("IF_Roll","Конвейер","Создайте сегмент от крюка, протяните две ветки к платформам и нажмите F на модуле","Minables/Compound",metal+"Aluminum",0,true),
     ("IF_Junction","Разъединитель","Один вход, до трёх выходов по очереди",metal+"Aluminum",metal+"Copper",0,false),
     ("IF_Sorter","Соединитель","До трёх входов и один выход",metal+"Aluminum",metal+"Glass",0,false),
     ("IF_Logic","Программируемый","Меняйте направление лент и установите фильтры",alloy+"NanoCarbonAlloy",alloy+"Diamond",0,false),
@@ -108,6 +108,17 @@ foreach(var spec in types){
     var itemType=Materialize(type,spec.id+"_IT");
     Rename(itemType,bp,it,spec.id);
     var actor=Load(bp);
+    if(spec.id=="IF_Roll"){
+        // Retain the native signal pin and branch tool. Pressing Use on the
+        // housing must not pulse every machine attached to the two branches.
+        var doc=Json(actor);
+        var actions=(JArray)Field(Export(doc,"InputActionDelegateBindings"),"InputActionDelegateBindings")["Value"]!;
+        if(actions.Count!=1 || !actions[0]!.ToString().Contains("InpActEvt_Use_"))
+            throw new InvalidDataException("Unexpected actuator input map");
+        ((JArray)doc["NameMap"]!).Add("IF_BuildPending");
+        actions[0]!["Value"]!.Single(p=>(string?)p["Name"]=="InputActionName")["Value"]="IF_BuildPending";
+        actor=Materialize(doc,spec.id);
+    }
     actor.PackageGuid=new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(folder+spec.id))[..16]);
     Rename(actor,bp,it,spec.id);
     Write(actor,folder+spec.id);

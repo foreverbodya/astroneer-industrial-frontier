@@ -17,14 +17,16 @@ local d={}
 local function tick(now,n,p)
   h.ghosts={}
   D.refresh(d,h,now)
-  d=D.track(d,h,{{node=n,slot=3,id="roll",pos=p or n.pos}},now)
+  assert(not D.track) -- moving a physical item never commits a line
 end
 tick(0,a)
 tick(1,nil,v(740,0,120000))
-assert(#plan.records==0 and #h.ghosts==1 and not h.ghosts[1].blocked)
+assert(#plan.records==0 and #h.ghosts==0)
 b.sockets[3]="roll"
 tick(2,b)
-assert(#plan.records==1 and plan.records[1].owner==2)
+assert(#plan.records==0)
+-- Previously saved lines can still be reversed and removed.
+plan.records={{a=a.pos,b=b.pos,tier=1,sa=1,sb=3,aid=a.id,bid=b.id,owner=2,slot=3,seen=true}}
 local rows,seq=P.decode(P.encode(plan.records,33))
 assert(seq==33 and rows[1].slot==3 and rows[1].owner==2 and rows[1].sa==1 and rows[1].sb==3)
 assert(not P.decode(P.encode(rows,33):gsub(" 2 3\n"," 0 3\n")))
@@ -92,10 +94,16 @@ local function hookScene(now,connected)
   D.refresh({},h,now)
   local ports={}
   N.attach(h.nodes,plan,P,ports)
-  D.connect(h,now)
+  D.connect(h,now,now==1 and {id="sensor",a=left.id,b=right.id} or nil)
   return R.match(ports,2000,true)
 end
 plan.records={}
+assert(#hookScene(.8,true)==0 and #plan.records==0 and h.hooks.sensor.ready)
+-- New terrain between preview and confirmation must invalidate the cached route.
+h.A.terrain=function()return true end
+assert(#hookScene(1,true)==0 and #plan.records==0 and not h.hooks.sensor.ready)
+h.A.terrain=function()return false end
+plan.previewChecks=nil
 assert(#hookScene(1,true)==0 and #plan.records==1 and #h.ghosts==1)
 assert(#hookScene(1.4,true)==0 and h.ghosts[1].grow>.4)
 local installed=hookScene(2,true)
@@ -108,16 +116,21 @@ assert(#reversed==1 and reversed[1].s.node.id=="largeB")
 assert(#hookScene(4,false)==0 and #hookScene(6,false)==0 and #plan.records==0)
 local H=module("hooks")
 local targets={a={},b={}}
-local conn={Cables={},Connectors={}}
-for i,key in ipairs({"ReactionSlot","IFHook"}) do
+local conn={Cables={{bInUse=true,SourceSlot={SlotName={ToString=function()return "ReactionSlot" end}},
+  TargetConnector={ConnectorIndex=0,bIsRerouteNode=true}}},Connectors={},RerouteNodes={{bInUse=true,ChildCables={1,2}}}}
+for i,key in ipairs({"a","b"}) do
   local actor={IsValid=function()return true end,GetFName=function()
-    return {ToString=function()return i==1 and "a" or "b" end}end}
-  conn.Cables[i]={bInUse=true,SourceSlot={SlotName={ToString=function()return key end}}}
-  conn.Connectors[3-i]={ParentCable=i-1,bInUse=true,TargetSlot={Component={
+    return {ToString=function()return key end}end}
+  conn.Cables[i+1]={bInUse=true,SourceSlot={SlotName={ToString=function()return "None" end}},
+    SourceConnector={ConnectorIndex=0,bIsRerouteNode=true},TargetConnector={ConnectorIndex=2-i,bIsRerouteNode=false}}
+  conn.Connectors[3-i]={ParentCable=i,bInUse=true,TargetSlot={Component={
     IsValid=function()return true end,GetOwner=function()return actor end}}}
 end
 local pins=H.read(conn,targets)
-assert(pins[1]==targets.a and pins[2]==targets.b)
+assert(pins[1]==targets.a and pins[2]==targets.b and not pins.status)
 conn.Connectors[1].bInUse=false
-assert(not H.read(conn,targets)[2])
-print("OK: dual hook order, deploy, reversal, reload and removal on large B")
+assert(H.read(conn,targets).status)
+conn.Connectors[1].bInUse=true
+conn.RerouteNodes[1].ChildCables={1,2,3}
+assert(H.read(conn,targets).status)
+print("OK: native segment, confirmation, reversal, reload and removal on large B")

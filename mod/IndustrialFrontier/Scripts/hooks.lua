@@ -1,26 +1,15 @@
--- A cable belongs to one of the two actuator slots. Never actuate the target.
+-- One native pin feeds a reroute node with two terminal cables. Never actuate the target.
 local H={}
 local function valid(a)return a and a:IsValid()end
 local function name(a)return a:GetFName():ToString()end
 local function install(item,A)
   local c=item:GetComponentByClass(A.cls)
   if not valid(c) then return end
-  local first,last
-  for i=1,#c.Slots do
-    local s=c.Slots[i]
-    if s.Name:ToString()=="ReactionSlot" then first={Component=c,SlotName=s.Name}
-    elseif s.Name:ToString()=="IFHook" then last={Component=c,SlotName=s.Name} end
-  end
-  if not first then return end
-  if not last then last=c:MakeSlotFromExisting(first,FName("IFHook"),FName("Root"),FName("None")) end
-  if not last or not A.st:SlotValid(last) then return end
-  local mathlib=StaticFindObject("/Script/Engine.Default__KismetMathLibrary")
-  local function at(slot,x,y,z)
-    A.st:SetSlotRelativeTransform(slot,mathlib:MakeTransform({X=x,Y=y,Z=z},
-      {Roll=0,Pitch=0,Yaw=0},{X=1,Y=1,Z=1}))
-  end
-  -- The native socket has a quarter turn and a 95 cm offset from Root.
-  at(first,-62,0,0);at(last,0,-62,95)
+  local ref={Component=c,SlotName=FName("ReactionSlot")}
+  if not A.st:SlotValid(ref) then return end
+  local m=StaticFindObject("/Script/Engine.Default__KismetMathLibrary")
+  A.st:SetSlotRelativeTransform(ref,m:MakeTransform({X=0,Y=0,Z=-12},
+    {Roll=0,Pitch=0,Yaw=0},{X=1,Y=1,Z=1}))
   return item:GetComponentByClass(StaticFindObject("/Script/Astro.ActuatorComponent"))
 end
 -- A platform may reject a signal pin on non-interactive trim. Allow a
@@ -53,17 +42,36 @@ local function target(pin,byId)
   end
 end
 function H.read(conn,byId)
-  local ends={}
-  for i=1,#conn.Connectors do
-    local pin=conn.Connectors[i]
-    local j=pin.ParentCable+1
-    if pin.bInUse and j>0 and j<=#conn.Cables then
-      local cable=conn.Cables[j]
-      local key=cable.SourceSlot.SlotName:ToString()
-      local side=key=="ReactionSlot" and 1 or key=="IFHook" and 2
-      if side and cable.bInUse then ends[side]=target(pin,byId) end
+  local ends={status="Создайте сегмент от крюка"}
+  local root
+  for i=1,#conn.Cables do
+    local cable=conn.Cables[i]
+    if cable.bInUse and cable.SourceSlot.SlotName:ToString()=="ReactionSlot" and cable.TargetConnector.bIsRerouteNode then
+      if root then return {status="Оставьте один сегмент"} end
+      root=cable.TargetConnector.ConnectorIndex
     end
   end
+  if not root or root<0 or root>=#conn.RerouteNodes then return ends end
+  local junction=conn.RerouteNodes[root+1]
+  if not junction.bInUse then return ends end
+  local children=junction.ChildCables
+  ends.status="От сегмента нужны две ветки"
+  if #children~=2 then return ends end
+  for i=1,2 do
+    local index=children[i]
+    if index<0 or index>=#conn.Cables then return ends end
+    local branch=conn.Cables[index+1]
+    if not branch.bInUse or not branch.SourceConnector.bIsRerouteNode or branch.SourceConnector.ConnectorIndex~=root
+        or branch.TargetConnector.bIsRerouteNode then return ends end
+    local k=branch.TargetConnector.ConnectorIndex
+    if k<0 or k>=#conn.Connectors then return ends end
+    local pin=conn.Connectors[k+1]
+    if not pin.bInUse or pin.ParentCable~=index then return ends end
+    ends[i]=target(pin,byId)
+  end
+  if not ends[1] or not ends[2] then ends.status="Закрепите обе ветки на столах"
+  elseif ends[1]==ends[2] then ends.status="Выберите разные платформы"
+  else ends.status=nil end
   return ends
 end
 function H.scan(state,rolls,h,worldId)
@@ -78,7 +86,7 @@ function H.scan(state,rolls,h,worldId)
       if valid(act) then
         keep[id]=act
         local ends=H.read(act.Connections,byId)
-        if ends[1] or ends[2] then
+        if a:GetMotionState()==0 or a:GetMotionState()==3 then
           ends.id=id;ends.actor=a
           h.hooks[id]=ends
         end

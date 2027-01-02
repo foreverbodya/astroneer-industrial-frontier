@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath $Destination).Path
 if(!(Test-Path "$root\Astro\Binaries\Win64\ue4ss\Mods\IndustrialFrontier\Scripts\placement.lua")){
-  throw 'Expected an isolated Frontier 0.9 installation.'
+  throw 'Expected an isolated Frontier 0.10 installation.'
 }
 if((Get-Content -LiteralPath "$root\build.version" -First 1) -notmatch '^1\.47\.12\.0 '){throw 'Unsupported game build.'}
 $kind=if($Role -eq 'Client'){'WindowsNoEditor'}else{'WindowsServer'}

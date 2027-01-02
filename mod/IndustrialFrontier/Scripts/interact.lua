@@ -108,8 +108,16 @@ local function locate(u,pc,view,links,A,R)
   if right and math.abs(to.Y-from.Y)>math.abs(to.X-from.X) then flow=to.Y>from.Y and "ВНИЗ" or "ВВЕРХ" end
   local level=R.levels[l.s.tier]
   local output=l.s.node and l.s.node.level==4 and ("  /  ВЫХОД "..l.s.outIndex) or ""
+  local src,dst=l.s.node,l.t.node
+  local info=("%s   /   %d м/с   /   %.1f м"):format(flow,level.speed,l.len/100)
+  if l.offline and src and dst then
+    local a,b=src.offline,dst.level==1 and dst.offline
+    if a and b then info=("Питание обоих столов  /  %g + %g ед./с"):format(src.demand,dst.demand)
+    elseif b then info=("Запитайте разъединитель на приёме  /  %g ед./с"):format(dst.demand)
+    else info=("Запитайте стол отправки  /  %g ед./с  /  %s"):format(src.demand,flow) end
+  end
   return {key=l.key,link=l,pos=p,title="КОНВЕЙЕР"..output,
-    detail=l.offline and "НЕТ ПИТАНИЯ" or ("%s   /   %d м/с   /   %.1f м"):format(flow,level.speed,l.len/100),action="Сменить направление",hold=true}
+    detail=info,action="Сменить направление",hold=true}
 end
 function I.held(u,key,down,now)
   if not down then u.press=nil;return false,0 end
@@ -121,13 +129,33 @@ function I.held(u,key,down,now)
   return false,progress
 end
 function I.update(u,pc,view,links,A,R,plan,P,now)
+  u.useKey=u.useKey or {KeyName=FName("F")}
+  local down=pc:IsInputKeyDown(u.useKey)
+  local pressed=down and not u.down
+  u.down=down
+  local actor=pc.CurrentCursorHit.Actor:get()
+  local pin=actor and actor:IsValid() and u.pins and u.pins[actor:GetFName():ToString()]
+  if pressed and not pin and u.pins then
+    for _,candidate in pairs(u.pins) do
+      if candidate.ready and candidate.tip and candidate.tip:IsValid() and candidate.tip:GetHasFocus() then pin=candidate;break end
+    end
+  end
+  if pin and not pin.used then
+    u.hover=nil
+    I.held(u,nil,down,now)
+    if pressed and pin.ready and not pc:IsEscapeMenuVisible() and not pc:IsHelpMenuVisible()
+      and not pc.Pawn.BackpackRaised and not pc.Pawn.HeldItem:IsValid()
+      and R.distance(pc.Pawn:K2_GetActorLocation(),pin.actor:K2_GetActorLocation())<=1500 then
+      u.build={id=pin.id,a=pin[1].id,b=pin[2].id}
+    end
+    return
+  end
   local target=locate(u,pc,view,links,A,R)
   u.hover=target
-  u.useKey=u.useKey or {KeyName=FName("F")}
-  local done,progress=I.held(u,target and target.key,pc:IsInputKeyDown(u.useKey),now)
+  local done,progress=I.held(u,target and target.key,down,now)
   if not target then return end
   if not plan.write or plan.error then target.locked=true;return end
-  target.progress=math.floor(progress*10)/10
+  target.progress=progress
   if done then
     if I.reverse(plan,target.link,P) then
       u.hover=nil;print("[IF] Conveyor reversed\n")

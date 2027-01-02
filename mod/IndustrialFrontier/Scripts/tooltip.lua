@@ -1,7 +1,7 @@
 -- Use the game's UniversalTooltipWidget and its mapped interaction glyph.
 local H={}
 local function valid(o)return o and o:IsValid() end
-local function display(tip,title,subtitle,action,progress)
+local function display(tip,title,subtitle,action,progress,press)
   local d=tip.DefaultDisplayData
   tip:SetTooltipTitle(FText(title))
   d.SubTitle=FText(subtitle)
@@ -9,10 +9,29 @@ local function display(tip,title,subtitle,action,progress)
   local prompts={}
   if action then
     prompts[1]={ActionName=FName("Use"),MappedActionName=FName("None"),AxisName=FName("None"),
-      AxisScale=1,IsAxisInput=false,DisplayName=FText(action),InteractionType=0,HoldAnimationProgress=progress or 0}
+      AxisScale=1,IsAxisInput=false,DisplayName=FText(action),InteractionType=press and 1 or 0,HoldAnimationProgress=progress or 0}
   end
   d.InteractionPrompts=prompts
   tip:SetupTooltipForCurrentDisplaySettings()
+end
+-- Keep the physical actor's own tooltip, focus and icon. Update only when
+-- its wiring changes. The game positions the widget at render frequency.
+function H.modules(u,pins)
+  local keep={}
+  for id,p in pairs(pins) do
+    local old=u.modules and u.modules[id]
+    local tip=old and old.tip
+    if not valid(tip) then tip=p.actor:GetComponentByClass(StaticFindObject("/Script/Astro.TooltipComponent")) end
+    if valid(tip) then
+      local text=p.status or "Подключите платформы"
+      if not old or old.text~=text or old.ready~=p.ready then
+        display(tip,"КОНВЕЙЕР",text,p.ready and "Построить конвейер",0,true)
+      end
+      keep[id]={tip=tip,text=text,ready=p.ready}
+      p.tip=tip
+    end
+  end
+  u.modules=keep
 end
 function H.hide(u)
   if valid(u.tip) then
@@ -38,11 +57,15 @@ function H.show(u,view)
   if not valid(u.tip) or u.tip:GetAddress()~=tip:GetAddress() then H.hide(u);u.tip=tip end
   local p,o=t.pos,span.path.origin
   span.pin:K2_SetRelativeLocation({X=p.X-o.X,Y=p.Y-o.Y,Z=p.Z-o.Z},false,{},true)
-  local text=t.title..t.detail..(t.action or "")..tostring(t.progress)..tostring(t.locked)
+  local text=t.title..t.detail..(t.action or "")..tostring(t.locked)
   if text~=u.tipText then
     display(tip,t.title,t.detail,not t.locked and t.action,t.progress)
     u.tipText=text
     tip:SetHasFocus(true);tip:SetDesiredTooltipState(2)
+  elseif not t.locked and t.progress~=u.lastProgress then
+    local prompts=tip.DefaultDisplayData.InteractionPrompts
+    if #prompts>0 then prompts[1].HoldAnimationProgress=t.progress end
   end
+  u.lastProgress=t.progress
 end
 return H
