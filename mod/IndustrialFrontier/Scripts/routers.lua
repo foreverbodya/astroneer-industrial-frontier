@@ -15,7 +15,8 @@ function M.build(level,part)
   slab("dark",128,31,32,55)
   slab(trim,126,30,65,11)
   slab("tread",124,28,82,23)
-  part("dark",0,0,137,135,135,90)
+  -- One black core backs all four mouths. Reuse its batch for the liners.
+  part("void",0,0,137,140,140,90)
   slab("white",127,31,188,23)
   slab(trim,128,32,206,14)
   slab("white",124,28,228,30)
@@ -26,12 +27,17 @@ function M.build(level,part)
       part(c,x*u-y*v,y*u+x*v,z,w,d,h,yaw,round,key)
     end
     face("white",95,95,130,66,66,142,nil,true)
-    face("dark",94,0,97,62,134,8)
-    for j=0,3 do face("metal",74+j*14,0,103,10,124,6) end
+    face("void",94,0,97,62,134,8)
+    -- Fade the rollers into the cavity with existing opaque material groups.
+    face("dark",88,0,103,10,124,6)
+    face("tread",102,0,103,10,124,6)
+    face("metal",116,0,103,10,124,6)
     for _,s in ipairs({-1,1}) do
-      face("dark",101,s*67,139,62,10,91)
+      face("void",94,s*67,139,52,10,91)
+      face("dark",126,s*67,139,12,10,91)
       face("white",117,s*82,139,22,19,106)
     end
+    face("void",94,0,179,50,124,7)
     face("dark",125,0,181,14,140,11)
     face("dark",125,0,94,14,140,9)
     face("dark",125,0,227,6,79,18)
