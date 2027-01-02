@@ -158,8 +158,9 @@ local function run()
   local here=localPlayer and pc.Pawn:IsValid() and pc.Pawn:K2_GetActorLocation()
   local ghosts,pins={},{}
   nodes={}
-  if #rolls>0 or inspecting then
-    nodes=N.scan(A,worldId,ports,plan,#rolls>0 and here,R,P)
+  local nearby=here and (#rolls>0 or #(FindAllOf("IF_Logic_C") or {})>0)
+  if nearby or inspecting or #rolls>0 then
+    nodes=N.scan(A,worldId,ports,plan,nearby and here,R,P)
     local h={A=A,R=R,N=N,P=P,plan=plan,cfg=cfg,nodes=nodes,ghosts=ghosts}
     local items=Placement.collect(rolls,nodes,worldId)
     hooks=Placement.scanHooks(hooks,rolls,h,worldId)

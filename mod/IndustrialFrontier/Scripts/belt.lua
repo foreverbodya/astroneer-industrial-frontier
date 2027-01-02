@@ -1,6 +1,7 @@
 -- Dimensions in centimetres, +X from source to receiver. Build once per span.
 local B={}
 B.palette={
+  violet={.28,.013,.78}, lilac={.57,.14,1}, amber={1,.30,.008}, cyan={.002,.53,.85},
   dark={.013,.026,.046}, tread={.064,.098,.139}, metal={.24,.34,.43},
   blue={.008,.155,.62}, white={.85,.94,1}, yellow={1,.56,.008},
   ready={.01,.92,.79}, stop={1,.085,.012}

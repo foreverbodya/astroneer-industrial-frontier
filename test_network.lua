@@ -131,3 +131,25 @@ for _,actual in ipairs({0,-2,-1,0,-2}) do
 end
 N.power(loads,{},{});assert(grid.net==0)
 print("OK: independent drive load, brownout, blackout, restart and release")
+
+local models=dofile("mod/IndustrialFrontier/Scripts/routers.lua")
+local palette=dofile("mod/IndustrialFrontier/Scripts/belt.lua").palette
+for _,level in ipairs({1,2,4}) do
+  local channels,groups={},{}
+  models.build(level,function(color,_,_,_,w,d,h,angle,round,key)
+    assert(palette[color] and w>0 and d>0 and h>0)
+    if key then channels[key]=(channels[key] or 0)+1 end
+    groups[key or color..tostring(round==true)]=true
+  end)
+  local count=0
+  for _ in pairs(groups) do count=count+1 end
+  assert(count<=20)
+  for j=1,4 do
+    assert(channels["lamp"..j]==2)
+    assert(channels["filter"..j]==(level==4 and 1 or nil))
+  end
+end
+local device={filters={{Copper=true},{}}}
+assert(models.filterColor(device,1)=="ready" and models.filterColor(device,2)=="yellow")
+assert(models.filterColor(device,3)=="metal")
+print("OK: 3 router cases, four port lamps, filter states and component limits")

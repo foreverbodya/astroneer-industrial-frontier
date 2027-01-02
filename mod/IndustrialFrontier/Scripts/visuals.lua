@@ -2,6 +2,7 @@
 local dir=debug.getinfo(1,"S").source:sub(2):match("(.*[/\\])")
 local B=dofile(dir.."belt.lua")
 local T=dofile(dir.."track.lua")
+local Routers=dofile(dir.."routers.lua")
 local V={}
 local function valid(x) return x and x:IsValid() end
 local function init(v)
@@ -65,53 +66,8 @@ local function equipment(item,level)
     m:AddInstance(v.math:MakeTransform({X=x,Y=y,Z=z},{Pitch=0,Yaw=angle or 0,Roll=0},
       {X=w/100,Y=d/100,Z=height/100}),false)
   end
-  if level==1 then
-    local function slab(color,r,corner,z,height)
-      part(color,0,0,z,2*r,2*(r-corner),height)
-      for _,s in ipairs({-1,1}) do
-        part(color,0,s*(r-corner/2),z,2*(r-corner),corner,height)
-        for _,t in ipairs({-1,1}) do
-          part(color,s*(r-corner),t*(r-corner),z,corner*2,corner*2,height,0,true)
-        end
-      end
-    end
-    slab("dark",112,26,20,30)
-    slab("white",127,32,49,32)
-    slab("blue",128,33,67,10)
-    slab("tread",124,30,83,22)
-    part("dark",0,0,130,135,135,94)
-    for _,x in ipairs({-95,95}) do
-      for _,y in ipairs({-95,95}) do
-        part("white",x,y,133,64,64,106,0,true)
-        part("blue",x,y,96,66,66,10,0,true)
-      end
-    end
-    slab("metal",123,28,185,20)
-    slab("white",127,32,210,35)
-    slab("blue",125,30,230,9)
-    slab("white",119,28,240,12)
-    part("dark",0,0,249,106,106,8,0,true)
-    part("blue",0,0,254,89,89,6,0,true)
-    for i=0,3 do
-      local deg=i*90
-      local dx,dy=math.cos(math.rad(deg)),math.sin(math.rad(deg))
-      local function trim(c,x,y,z,w,d,height,yaw,key)
-        part(c,x*dx-y*dy,x*dy+y*dx,z,w,d,height,deg+(yaw or 0),false,key)
-      end
-      trim("tread",91,0,97,54,130,8)
-      for j=0,3 do trim("metal",76+j*13,0,103,7,126,5) end
-      for _,s in ipairs({-1,1}) do
-        trim("dark",92,s*66,139,58,9,75)
-        trim("yellow",115,s*65,112,18,8,13)
-        trim("metal",115,s*74,169,16,20,9)
-      end
-      trim("dark",126,0,209,6,89,22)
-      trim("stop",130,0,209,5,72,10,0,"lamp"..(i+1))
-      trim("dark",87,0,247,26,57,4)
-      trim("stop",87,0,250,13,44,4,0,"lamp"..(i+1))
-      trim("white",21,0,259,34,10,5)
-    end
-    root:SetVisibility(false,false)
+  if level and level>0 then
+    Routers.build(level,part)
     return groups
   elseif level==0 then
     -- Low cassette keeps both native pull handles exposed.
@@ -125,24 +81,6 @@ local function equipment(item,level)
       for _,x in ipairs({-41,41}) do part("white",x,side*52,74,14,24,16) end
     end
     root:SetVisibility(false,false)
-    return groups
-  elseif level then
-    local c=({"blue","ready","yellow","stop"})[level]
-    part("dark",0,0,333,51,255,41)
-    part(c,0,0,356,54,213,9)
-    for _,side in ipairs({-1,1}) do
-      part("blue",0,side*132,330,52,29,53)
-      part("dark",side*19,0,198,23,32,220)
-      part(c,side*32,0,198,6,13,157)
-      for i=1,level do part("white",side*27,(i-(level+1)/2)*29,333,6,16,24) end
-      if level==4 then
-        for _,sign in ipairs({-1,1}) do
-          local i=side==1 and (sign==1 and 1 or 2) or (sign==1 and 4 or 3)
-          part("dark",side*20,sign*76,196,16,95,21)
-          for j=1,i do part("yellow",side*30,sign*76+(j-(i+1)/2)*19,196,6,11,14) end
-        end
-      end
-    end
     return groups
   end
   part("dark",0,0,37,96,55,67)
@@ -165,6 +103,14 @@ local function signal(part,a,node)
   end
   part.colors=part.colors or {}
   for j=1,4 do
+    local led=part.groups["filter"..j]
+    if valid(led) then
+      local c=Routers.filterColor(node,j)
+      if part.colors[j+4]~=c then
+        local mat=led:GetMaterial(0)
+        if valid(mat) then tint(mat,c);part.colors[j+4]=c end
+      end
+    end
     local m=part.groups["lamp"..j]
     local color=colors[j] or "metal"
     if valid(m) and part.colors[j]~=color then
@@ -198,9 +144,9 @@ function V.equipment(v,pc,now,R,nodes,A)
   local here=pc.Pawn:K2_GetActorLocation()
   local seen={}
   local held=pc.Pawn.HeldItem
-  local placing=valid(held) and held:GetClass():GetFName():ToString()=="IF_Roll_C"
+  local tool=valid(held) and held:GetClass():GetFName():ToString()
   local mounted={}
-  for _,n in ipairs(nodes) do if n.level==1 then mounted[n.device:GetAddress()]=n end end
+  for _,n in ipairs(nodes) do if n.device then mounted[n.device:GetAddress()]=n end end
   for i,class in ipairs({"IF_Roll_C","IF_Junction_C","IF_Sorter_C","IF_Logic_C","IF_Filter_C"}) do
     for _,a in ipairs(FindAllOf(class) or {}) do
       if valid(a) and not a.bHidden and R.distance(a:K2_GetActorLocation(),here)<3500 then
@@ -209,8 +155,8 @@ function V.equipment(v,pc,now,R,nodes,A)
         if not part then part={groups=equipment(a,({0,1,2,4})[i])} end
         seen[id]=part
         local visible=i==1 or i==5 or not a.REP_ShouldExpand
-        if i==2 and part.groups then
-          visible=visible and not placing
+        if i>=2 and i<=4 and part.groups then
+          visible=visible and tool~="IF_Roll_C" and not (i==4 and tool=="IF_Filter_C")
           if part.visible~=visible then shell(a,A,visible) end
           if visible then signal(part,a,mounted[id]) end
         end
