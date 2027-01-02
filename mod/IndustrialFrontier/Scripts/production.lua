@@ -44,7 +44,7 @@ local function contract(p)
   local units=math.min(p.stock[id],p.output[id] or 0)
   if units==0 and p.minute==0 and p.streak==0 then return end
   p.stock[id]=p.stock[id]-units
-  if p.age==2 or p.age==6 then
+  if ch.sustained then
     p.minute=p.minute+1;p.score=p.score+units
     if p.minute==60 then
       if p.score>=rate then p.streak=p.streak+1 else p.streak=0 end

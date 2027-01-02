@@ -7,6 +7,11 @@ local H,B=module("industry"),module("building")
 local P,I=module("plans"),module("interact")
 local N,Placement=module("network"),module("placement")
 local deviceIds={"IF_Roll_IT","IF_Junction_IT","IF_Sorter_IT","IF_Logic_IT","IF_Filter_IT"}
+local L=module("language")
+local titles={"Конвейер","Разъединитель","Соединитель","Программируемый","Фильтр конвейера"}
+local hints={"Создайте сегмент, протяните две ветки к платформам и нажмите F",
+  "Один вход, до трёх выходов по очереди","До трёх входов и один выход",
+  "Откройте панель для настройки выходов","Установите под образцом в панели фильтров"}
 local function recipes(u,pc)
   if u.recipes then return end
   local s=FindFirstOf("AstroGameState")
@@ -17,8 +22,12 @@ local function recipes(u,pc)
     local entry=entries[i]
     if entry:IsValid() then known[entry:GetAddress()]=true end
   end
-  for _,id in ipairs(deviceIds) do
+  for index,id in ipairs(deviceIds) do
     local t=StaticFindObject("/Game/Mods/IndustrialFrontier/"..id.."."..id.."_C")
+    if t:IsValid() and L(false,true) then
+      local item=t:GetCDO()
+      item.Name=FText(titles[index]);item.Description=FText(hints[index])
+    end
     if t:IsValid() and not known[t:GetAddress()] and t:GetCDO().CatalogData.UnlockCost==0 then
       pc:ServerRequestUnlockItem(t,false)
     end
@@ -218,7 +227,8 @@ local function run()
   if pc:IsValid() and pc:IsLocalController() then
     local drawn=V.draw(view,world,pc,links,now,cfg.quality,R)
     recipes(u,pc)
-    V.equipment(view,pc,now,R,nodes,A)
+    V.equipment(view,pc,now,R,nodes,A,u)
+    Tooltip.routers(view.devices)
     u.pins=pins;u.build=nil
     Tooltip.modules(u,pins)
     focus={pc=pc,world=context,clock=game,links=links}

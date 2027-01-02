@@ -9,6 +9,27 @@ local function pad(id,x,y)
   assert(#n.faces==4)
   return n
 end
+local panel=module("panel")
+for _,program in ipairs({true,false}) do
+  local cells,buffer={},0
+  for i=1,8 do
+    local x,y,c=panel.cell(program,i)
+    if x then
+      local key=x.."/"..y
+      assert(not cells[key]);cells[key]=true
+      if c=="blue" then buffer=buffer+1 end
+    end
+  end
+  assert(buffer==2)
+end
+local tilted=pad("bank",0,0)
+N.faces(tilted,{{pos=tilted.pos,index=8,size=112,normal=v(.707,0,.707)}})
+local dock=assert(tilted.byCode[29])
+assert(#tilted.faces==1 and dock.deck==0)
+local flat=pad("flat",800,0)
+local span=assert(R.track.build(dock,flat.byCode[3],2000))
+assert(span.origin.Z==tilted.pos.Z and span.origin.X==16)
+assert(R.track.build(flat.byCode[3],dock,2000))
 local wide=pad("large",0,0)
 N.faces(wide,{{pos=wide.pos,index=1,size=112},{pos=v(224,0,120000),index=2,size=112}})
 assert(#wide.faces==6 and not wide.byCode[1] and not wide.byCode[7])

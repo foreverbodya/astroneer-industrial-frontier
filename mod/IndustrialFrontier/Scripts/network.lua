@@ -1,5 +1,5 @@
 -- A node owns inventory. Each face has an independent lane and queue.
-local N={}
+local N={configured={}}
 local function add(a,b,t)return {X=a.X+b.X*t,Y=a.Y+b.Y*t,Z=a.Z+b.Z*t} end
 local function sub(a,b)return {X=a.X-b.X,Y=a.Y-b.Y,Z=a.Z-b.Z} end
 local function dot(a,b)return a.X*b.X+a.Y*b.Y+a.Z*b.Z end
@@ -24,7 +24,7 @@ local function slots(n,c,A,mode)
       if index then
         local j=(tonumber(index) or 0)+1
         local it=A.st:GetSlotPrimaryItem({Component=c,SlotName=s.Name})
-        if j<=4 and valid(it) and name(it:GetClass())=="IF_Filter_C" then cartridges[j]=true end
+        if j<=3 and valid(it) and name(it:GetClass())=="IF_Filter_C" then cartridges[j]=true end
       end
     end
     local output
@@ -32,7 +32,7 @@ local function slots(n,c,A,mode)
       if cartridges[j] then output=j;n.filters[j]={} end
       -- Keep the last upper slot free for through traffic even at 3 filters.
       -- On this rack the upper row starts above slot 2 and wraps to slot 1.
-      if j<4 or cartridges[4] then samples[({8,5,6,7})[j]]=output or 0 end
+      if j<4 then samples[({8,5,6,7})[j]]=output or 0 end
     end
   end
   for i=1,#list do
@@ -43,7 +43,9 @@ local function slots(n,c,A,mode)
       local item=A.st:GetSlotPrimaryItem(ref)
       local index=label:match("^ChildSlot(%d*)$")
       local sample=index and samples[(tonumber(index) or 0)+1]
-      if sample then
+      if mode=="buffer" and index and (tonumber(index) or 0)>=2 then
+        -- Only two physical transit cells on the simple routers.
+      elseif sample then
         if sample>0 and valid(item) and name(item:GetClass()):match("^ResourceNugget") then n.filters[sample][kind(item)]=true end
       elseif mode=="program" and index and (tonumber(index) or 0)<3 then
         -- Dedicated cartridge sockets must stay free even on a saturated network.
@@ -70,8 +72,23 @@ local function inventory(n,a,A,reserved,depth)
   if not valid(c) then return end
   if level then
     n.modules=n.modules+1;n.level=level;n.device=a
+    if a:HasAuthority() and not N.configured[a:GetAddress()] then
+      for i=1,#c.Slots do
+        local s=c.Slots[i]
+        local num=s.Name:ToString():match("^ChildSlot(%d*)$")
+        if num then
+          local j=(tonumber(num) or 0)+1
+          if level~=4 and j>2 then
+            A.st:SetSlotAcceptsItems({Component=c,SlotName=s.Name},false)
+          elseif level==4 and j~=4 and j~=7 then
+            s.bIgnoreDuringSlotOrgRules=true
+          end
+        end
+      end
+      N.configured[a:GetAddress()]=a
+    end
   end
-  slots(n,c,A,can and "can" or level==4 and "program" or "rack")
+  slots(n,c,A,can and "can" or level==4 and "program" or level and "buffer" or "rack")
   if level or can then return end
   for i=1,#c.Slots do
     local s=c.Slots[i]
@@ -86,20 +103,24 @@ function N.faces(n,bays)
   local axes={n.front,n.right,add(n.front,n.front,-2),add(n.right,n.right,-2)}
   for _,bay in ipairs(bays) do
     for side,out in ipairs(axes) do
-      local exposed=true
-      local edge=add(bay.pos,out,bay.size)
+      -- A slanted socket is already on the face. The square footprint
+      -- and the extra deck lift would leave the drive drum in midair.
+      local tilted=bay.normal and dot(bay.normal,n.up)<.94
+      local exposed=not tilted or (dot(bay.normal,n.up)>-.1 and dot(bay.normal,out)>.31
+        and dot(bay.normal,out)>math.abs(dot(bay.normal,axes[side%4+1])))
+      local edge=add(bay.pos,out,tilted and 16 or bay.size)
       local cross=axes[side%4+1]
       for _,other in ipairs(bays) do
         if other~=bay then
           local d=sub(other.pos,edge)
           local forward=dot(d,out)
-          if forward> -10 and forward<other.size+100 and math.abs(dot(d,cross))<other.size+45 then exposed=false;break end
+          if not tilted and math.abs(dot(d,n.up))<other.size+70 and forward> -10 and forward<other.size+100 and math.abs(dot(d,cross))<other.size+45 then exposed=false;break end
         end
       end
       if exposed then
         local code=4*(bay.index-1)+side
         local f={id=n.id..":"..code,code=code,node=n,pad=n.pad,actor=n.actor,mode="belt",
-          body=n.body,center=n.center,pos=edge,socket=edge,outward=out,front=n.front,up=n.up,right=n.right,
+          body=n.body,center=n.center,pos=edge,socket=edge,deck=tilted and 0 or nil,outward=out,front=n.front,up=n.up,right=n.right,
           items={},modules={0,0,0},free=true}
         n.faces[#n.faces+1]=f;n.byCode[code]=f
       end
@@ -125,8 +146,10 @@ local function node(a,A,reserved,station)
     if s.bCanHoldItem and not s.bIsBodySlot and
        ((station and label=="StorageSlot") or (not station and s.SlotTier>=1 and (label:match("^Resource") or s.SlotType==6))) then
       local ref={Component=c,SlotName=s.Name}
-      local point=vec(A.st:GetSlotTransform(ref).Translation)
-      bays[#bays+1]={index=i,pos=point,size=({80,112,205,340})[s.SlotTier] or 112}
+      local tr=A.st:GetSlotTransform(ref)
+      local q=tr.Rotation
+      local normal={X=2*(q.X*q.Z+q.Y*q.W),Y=2*(q.Y*q.Z-q.X*q.W),Z=1-2*(q.X*q.X+q.Y*q.Y)}
+      bays[#bays+1]={index=i,pos=vec(tr.Translation),normal=normal,size=({80,112,205,340})[s.SlotTier] or 112}
       local occupied=A.st:GetSlotItems(ref)
       local filled=0
       for j=1,#occupied do
@@ -148,6 +171,7 @@ local function node(a,A,reserved,station)
   return n
 end
 function N.scan(A,worldId,ports,plan,here,R,P)
+  for id,a in pairs(N.configured) do if not valid(a) then N.configured[id]=nil end end
   local reserved,nodes={},{}
   for _,p in ipairs(ports) do if p.role then reserved[p.id]=true end end
   local function consider(a,station)

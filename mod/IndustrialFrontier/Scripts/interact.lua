@@ -1,3 +1,4 @@
+local L=dofile(debug.getinfo(1,"S").source:sub(2):match("(.*[/\\])").."language.lua")
 -- Pick the visible swept deck, not the line between the two rack centres.
 -- Ray tests are local and never add colliders or gameplay actors.
 local I={}
@@ -104,20 +105,20 @@ local function locate(u,pc,view,links,A,R)
   local endPt=R.track.world(l.path,l.len,0,0)
   local from,to={},{}
   local right=pc:ProjectWorldLocationToScreen(l.path.origin,from,false) and pc:ProjectWorldLocationToScreen(endPt,to,false)
-  local flow=right and (to.X>=from.X and "ВПРАВО" or "ВЛЕВО") or "ПО ЛЕНТЕ"
-  if right and math.abs(to.Y-from.Y)>math.abs(to.X-from.X) then flow=to.Y>from.Y and "ВНИЗ" or "ВВЕРХ" end
+  local flow=right and (to.X>=from.X and L("RIGHT","ВПРАВО") or L("LEFT","ВЛЕВО")) or L("FORWARD","ПО ЛЕНТЕ")
+  if right and math.abs(to.Y-from.Y)>math.abs(to.X-from.X) then flow=to.Y>from.Y and L("DOWN","ВНИЗ") or L("UP","ВВЕРХ") end
   local level=R.levels[l.s.tier]
-  local output=l.s.node and l.s.node.level==4 and ("  /  ВЫХОД "..l.s.outIndex) or ""
+  local output=l.s.node and l.s.node.level==4 and (L("  /  OUTPUT ","  /  ВЫХОД ")..l.s.outIndex) or ""
   local src,dst=l.s.node,l.t.node
-  local info=("%s   /   %d м/с   /   %.1f м"):format(flow,level.speed,l.len/100)
+  local info=(L("%s   /   %d m/s   /   %.1f m","%s   /   %d м/с   /   %.1f м")):format(flow,level.speed,l.len/100)
   if l.offline and src and dst then
     local a,b=src.offline,dst.level==1 and dst.offline
-    if a and b then info=("Питание обоих столов  /  %g + %g ед./с"):format(src.demand,dst.demand)
-    elseif b then info=("Запитайте разъединитель на приёме  /  %g ед./с"):format(dst.demand)
-    else info=("Запитайте стол отправки  /  %g ед./с  /  %s"):format(src.demand,flow) end
+    if a and b then info=(L("Power both platforms  /  %g + %g U/s","Питание обоих столов  /  %g + %g ед./с")):format(src.demand,dst.demand)
+    elseif b then info=(L("Power receiving splitter  /  %g U/s","Запитайте разъединитель на приёме  /  %g ед./с")):format(dst.demand)
+    else info=(L("Power source platform  /  %g U/s  /  %s","Запитайте стол отправки  /  %g ед./с  /  %s")):format(src.demand,flow) end
   end
-  return {key=l.key,link=l,pos=p,title="КОНВЕЙЕР"..output,
-    detail=info,action="Сменить направление",hold=true}
+  return {key=l.key,link=l,pos=p,title=L("CONVEYOR","КОНВЕЙЕР")..output,
+    detail=info,action=L("Reverse direction","Сменить направление"),hold=true}
 end
 function I.held(u,key,down,now)
   if not down then u.press=nil;return false,0 end
@@ -134,6 +135,18 @@ function I.update(u,pc,view,links,A,R,plan,P,now)
   local pressed=down and not u.down
   u.down=down
   local actor=pc.CurrentCursorHit.Actor:get()
+  local id=actor and actor:IsValid() and actor:GetAddress()
+  local device=id and view.devices and view.devices[id]
+  if device and device.router and not pc:IsEscapeMenuVisible() and not pc:IsHelpMenuVisible()
+      and not pc.Pawn.HeldItem:IsValid() and actor:GetMotionState()~=1
+      and R.distance(pc.Pawn:K2_GetActorLocation(),actor:K2_GetActorLocation())<1500 then
+    u.hover=nil
+    if I.held(u,id,down,now) then
+      if u.panel==id then u.panel=nil else u.panel=id end
+      view.nextDevice=0
+    end
+    return
+  end
   local pin=actor and actor:IsValid() and u.pins and u.pins[actor:GetFName():ToString()]
   if pressed and not pin and u.pins then
     for _,candidate in pairs(u.pins) do
@@ -163,6 +176,6 @@ function I.update(u,pc,view,links,A,R,plan,P,now)
       u.denied=now+1.6
     end
   end
-  if now<(u.denied or 0) then target.detail="Проверьте число входов и выходов";target.locked=true end
+  if now<(u.denied or 0) then target.detail=L("Check input and output limits","Проверьте число входов и выходов");target.locked=true end
 end
 return I

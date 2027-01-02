@@ -1,3 +1,4 @@
+local L=dofile(debug.getinfo(1,"S").source:sub(2):match("(.*[/\\])").."language.lua")
 -- One native pin feeds a reroute node with two terminal cables. Never actuate the target.
 local H={}
 local function valid(a)return a and a:IsValid()end
@@ -42,12 +43,12 @@ local function target(pin,byId)
   end
 end
 function H.read(conn,byId)
-  local ends={status="Создайте сегмент от крюка"}
+  local ends={status=L("Create a segment from the pin","Создайте сегмент от крюка")}
   local root
   for i=1,#conn.Cables do
     local cable=conn.Cables[i]
     if cable.bInUse and cable.SourceSlot.SlotName:ToString()=="ReactionSlot" and cable.TargetConnector.bIsRerouteNode then
-      if root then return {status="Оставьте один сегмент"} end
+      if root then return {status=L("Keep one segment","Оставьте один сегмент")} end
       root=cable.TargetConnector.ConnectorIndex
     end
   end
@@ -55,7 +56,7 @@ function H.read(conn,byId)
   local junction=conn.RerouteNodes[root+1]
   if not junction.bInUse then return ends end
   local children=junction.ChildCables
-  ends.status="От сегмента нужны две ветки"
+  ends.status=L("Branch twice from the same segment","От сегмента нужны две ветки")
   if #children~=2 then return ends end
   for i=1,2 do
     local index=children[i]
@@ -69,8 +70,8 @@ function H.read(conn,byId)
     if not pin.bInUse or pin.ParentCable~=index then return ends end
     ends[i]=target(pin,byId)
   end
-  if not ends[1] or not ends[2] then ends.status="Закрепите обе ветки на столах"
-  elseif ends[1]==ends[2] then ends.status="Выберите разные платформы"
+  if not ends[1] or not ends[2] then ends.status=L("Attach both branches to platforms","Закрепите обе ветки на столах")
+  elseif ends[1]==ends[2] then ends.status=L("Choose different platforms","Выберите разные платформы")
   else ends.status=nil end
   return ends
 end

@@ -16,11 +16,11 @@ const string button = "Components/Actuators/Actuator_Button";
 const string buttonIT = items + "Actuators/Actuator_Button_IT";
 const string metal = "Intermediates/", alloy = "Composites/";
 var types = new (string id,string title,string hint,string first,string second,int cost,bool small)[] {
-    ("IF_Roll","Конвейер","Создайте сегмент от крюка, протяните две ветки к платформам и нажмите F на модуле","Minables/Compound",metal+"Aluminum",0,true),
-    ("IF_Junction","Разъединитель","Один вход, до трёх выходов по очереди",metal+"Aluminum",metal+"Copper",0,false),
-    ("IF_Sorter","Соединитель","До трёх входов и один выход",metal+"Aluminum",metal+"Glass",0,false),
-    ("IF_Logic","Программируемый","Меняйте направление лент и установите фильтры",alloy+"NanoCarbonAlloy",alloy+"Diamond",0,false),
-    ("IF_Filter","Фильтр конвейера","Вставьте в нижнее гнездо программируемого узла. Образцы ставьте сверху",metal+"Plastic",metal+"Copper",0,true)
+    ("IF_Roll","Conveyor","Create a junction from the pin, connect both platforms and press F on the module","Minables/Compound",metal+"Aluminum",0,true),
+    ("IF_Junction","Splitter","One input, up to three alternating outputs",metal+"Aluminum",metal+"Copper",0,false),
+    ("IF_Sorter","Merger","Up to three inputs, one output",metal+"Aluminum",metal+"Glass",0,false),
+    ("IF_Logic","Programmable Router","Open the panel to set output filters",alloy+"NanoCarbonAlloy",alloy+"Diamond",0,false),
+    ("IF_Filter","Conveyor Filter","Place in the filter panel below a resource sample",metal+"Plastic",metal+"Copper",0,true)
 };
 UAsset Load(string path) {
     var asset=new UAsset(Path.Combine(args[0],"Astro/Content/"+path+".uasset"),EngineVersion.VER_UE4_27);
@@ -108,9 +108,10 @@ foreach(var spec in types){
     var itemType=Materialize(type,spec.id+"_IT");
     Rename(itemType,bp,it,spec.id);
     var actor=Load(bp);
-    if(spec.id=="IF_Roll"){
+    if(spec.id!="IF_Filter"){
         // Retain the native signal pin and branch tool. Pressing Use on the
         // housing must not pulse every machine attached to the two branches.
+        // Router Use is handled by the configuration panel, never StorageUse.
         var doc=Json(actor);
         var actions=(JArray)Field(Export(doc,"InputActionDelegateBindings"),"InputActionDelegateBindings")["Value"]!;
         if(actions.Count!=1 || !actions[0]!.ToString().Contains("InpActEvt_Use_"))

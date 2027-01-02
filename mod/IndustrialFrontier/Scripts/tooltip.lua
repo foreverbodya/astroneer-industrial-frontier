@@ -1,3 +1,4 @@
+local L=dofile(debug.getinfo(1,"S").source:sub(2):match("(.*[/\\])").."language.lua")
 -- Use the game's UniversalTooltipWidget and its mapped interaction glyph.
 local H={}
 local function valid(o)return o and o:IsValid() end
@@ -23,15 +24,31 @@ function H.modules(u,pins)
     local tip=old and old.tip
     if not valid(tip) then tip=p.actor:GetComponentByClass(StaticFindObject("/Script/Astro.TooltipComponent")) end
     if valid(tip) then
-      local text=p.status or "Подключите платформы"
+      local text=p.status or L("Connect platforms","Подключите платформы")
       if not old or old.text~=text or old.ready~=p.ready then
-        display(tip,"КОНВЕЙЕР",text,p.ready and "Построить конвейер",0,true)
+        display(tip,L("CONVEYOR","КОНВЕЙЕР"),text,p.ready and L("Build conveyor","Построить конвейер"),0,true)
       end
       keep[id]={tip=tip,text=text,ready=p.ready}
       p.tip=tip
     end
   end
   u.modules=keep
+end
+function H.routers(devices)
+  for _,p in pairs(devices or {}) do
+    if p.router and valid(p.actor) and p.promptOpen~=p.open then
+      local tip=p.actor:GetComponentByClass(StaticFindObject("/Script/Astro.TooltipComponent"))
+      if valid(tip) then
+        local title=({[2]=L("Splitter","Разъединитель"),[3]=L("Merger","Соединитель"),
+          [4]=L("Programmable Router","Программируемый")})[p.index]
+        local info=p.program and L("Purple · filters   /   Cyan · samples   /   Blue · buffer",
+          "Фиолетовый · фильтры   /   Бирюзовый · образцы   /   Синий · буфер")
+          or L("Buffer   /   2 slots","Буфер   /   2 ячейки")
+        display(tip,title,info,p.open and L("Close panel","Закрыть панель") or L("Open panel","Открыть панель"))
+        p.promptOpen=p.open
+      end
+    end
+  end
 end
 function H.hide(u)
   if valid(u.tip) then

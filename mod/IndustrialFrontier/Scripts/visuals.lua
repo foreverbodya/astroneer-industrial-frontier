@@ -3,6 +3,7 @@ local dir=debug.getinfo(1,"S").source:sub(2):match("(.*[/\\])")
 local B=dofile(dir.."belt.lua")
 local T=dofile(dir.."track.lua")
 local Routers=dofile(dir.."routers.lua")
+local Panel=dofile(dir..'panel.lua')
 local V={}
 local function valid(x) return x and x:IsValid() end
 local function init(v)
@@ -47,7 +48,7 @@ local function component(v,h,instanced)
 end
 -- Build a small two-roller cassette on the physical slot actor. The original
 -- root remains its collision and pickup target. No extra physics bodies.
-local function equipment(item,level)
+local function equipment(item,level,panel)
   local v,h={},{actor=item}
   if not init(v) then return end
   local root=item:GetMeshComponent()
@@ -67,7 +68,7 @@ local function equipment(item,level)
       {X=w/100,Y=d/100,Z=height/100}),false)
   end
   if level and level>0 then
-    Routers.build(level,part)
+    if panel then Panel.draw(level==4,part) else Routers.build(level,part) end
     return groups
   elseif level==0 then
     -- Low cassette keeps both native pull handles exposed.
@@ -119,26 +120,17 @@ local function signal(part,a,node)
     end
   end
 end
-local function shell(a,A,closed)
+local function shell(a)
   local parts=a:K2_GetComponentsByClass(StaticFindObject("/Script/Engine.StaticMeshComponent"))
   for i=1,#parts do
     local m=parts[i]:get()
     if valid(m) then
       local key=m:GetFName():ToString()
-      if key=="Root" or key=="StaticMesh" or key=="StaticMesh1" then m:SetVisibility(not closed,false) end
-    end
-  end
-  local c=a:GetComponentByClass(A.cls)
-  if not valid(c) then return end
-  for i=1,#c.Slots do
-    local s=c.Slots[i]
-    if s.SlotTier==1 and not s.bIsBodySlot then
-      local ref={Component=c,SlotName=s.Name}
-      if A.st:SlotValid(ref) then A.st:SetSlotHidden(ref,closed) end
+      if key=="Root" or key=="StaticMesh" or key=="StaticMesh1" then m:SetVisibility(false,false) end
     end
   end
 end
-function V.equipment(v,pc,now,R,nodes,A)
+function V.equipment(v,pc,now,R,nodes,A,u)
   if now<(v.nextDevice or 0) then return end
   v.nextDevice=now+.35
   local here=pc.Pawn:K2_GetActorLocation()
@@ -152,14 +144,19 @@ function V.equipment(v,pc,now,R,nodes,A)
         local part=v.devices and v.devices[id]
         if not part then part={groups=equipment(a,({0,1,2,4})[i])} end
         seen[id]=part
-        local visible=i==1 or i==5 or not a.REP_ShouldExpand
         if i>=2 and i<=4 and part.groups then
-          if part.visible~=visible then shell(a,A,visible) end
-          if visible then signal(part,a,mounted[id]) end
-        end
-        if part.visible~=visible then
-          for _,m in pairs(part.groups or {}) do if valid(m) then m:SetVisibility(visible,false) end end
-          part.visible=visible
+          local open=u.panel==id and a:GetMotionState()~=1 and R.distance(a:K2_GetActorLocation(),here)<1500
+          if u.panel==id and not open then u.panel=nil end
+          local changed=part.open~=open
+          if changed then
+            shell(a)
+            if open and not part.panel then part.panel=equipment(a,({0,1,2,4})[i],true) end
+            for _,m in pairs(part.panel or {}) do if valid(m) then m:SetVisibility(open,false) end end
+            part.open=open
+          end
+          if changed or open or mounted[id] then Panel.layout(a,A,i==4,open,changed) end
+          signal(part,a,mounted[id])
+          part.router=true;part.program=i==4;part.index=i;part.actor=a
         end
       end
     end

@@ -20,7 +20,7 @@ end
 -- Each T2 bay has four local edges. Allow a short slide along an edge,
 -- leaving space for the cheeks of the drive drum.
 local function socket(p,to)
-  if p.socket then return add(p.socket,p.up,T.deck),p.outward end
+  if p.socket then return add(p.socket,p.up,p.deck or T.deck),p.outward end
   local x,y=dot(to,p.front),dot(to,p.right)
   local forward,lateral=p.front,p.right
   if math.abs(y)>math.abs(x) then x,y=y,x;forward,lateral=lateral,forward end

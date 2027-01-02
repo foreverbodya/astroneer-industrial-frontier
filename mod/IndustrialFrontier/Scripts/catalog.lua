@@ -14,9 +14,10 @@ machines({"mine","Экстрактор"},{"furnace","Печь"},{"press","Пре
  {"heat","Теплоцентраль"},{"atom","Атомный блок"},{"cycle","Вторичный блок"},
  {"sort","Сортировщик"},{"pack","Кассетный автомат"},{"cool","Конденсатор"})
 local age=0
-local function chapter(name,goal,minutes,rate,mode,mk)
+C.story=dofile(debug.getinfo(1,"S").source:sub(2):match("(.*[/\\])").."campaign.lua")
+local function chapter()
   age=age+1
-  C.chapters[age]={name=name,goal=goal,minutes=minutes,rate=rate,mode=mode,mk=mk}
+  C.chapters[age]=assert(C.story.chapters[age])
 end
 -- type: raw = map resource, product = crafted, grid = power only.
 -- zone: base = normal factory, utility = site service, remote = Noctis.
@@ -30,7 +31,7 @@ local function r(id,label,machine,out,sec,w,inputs,kind,zone)
 end
 local function raw(id,label,m,rate,w,zone) r(id,label,m,rate,60,w,{},"raw",zone) end
 local function u(id,label,m,rate,w,inputs,kind) r(id,label,m,rate,60,w,inputs,kind,"utility") end
-chapter("Первая ночь","plate",2,50,"starter",1)
+chapter()
 raw("ore","Железная руда","mine",120,8)
 raw("copper","Медная руда","mine",120,8)
 raw("sand","Кварцевый песок","mine",120,8)
@@ -45,7 +46,7 @@ r("cell","Зарядная ячейка","work",1,4,8,{plate=1,strand=2})
 r("beacon","Плата маяка","work",1,6,8,{cell=1,glass=1,bolt=2})
 u("starter","Ветровая и солнечная генерация","sun",1,0,{},"grid")
 
-chapter("Помехи","plate",10,120,"biomass",2)
+chapter()
 raw("carbon","Углеродистая руда","mine",120,12)
 raw("bauxite","Боксит","mine",120,12)
 r("powder","Углеродная крошка","mill",4,2,24,{carbon=2})
@@ -62,7 +63,7 @@ raw("leaves","Органика","farm",12,8,"utility")
 u("brick","Брикет","press",6,12,{leaves=12})
 u("biomass","Брикетная генерация","bio",1,4,{brick=6},"grid")
 
-chapter("Подземный цех","control",10,6,"gas",2)
+chapter()
 raw("resin","Природная смола","mine",90,16)
 raw("air","Атмосферный газ","well",60,20)
 r("solvent","Растворитель","chem",3,6,48,{air=1,resin=1})
@@ -79,7 +80,7 @@ raw("feed","Газовая смесь","well",12,40,"utility")
 u("fuel","Турбинное топливо","mix",6,16,{feed=12,brick=6})
 u("gas","Газовая генерация","gt",1,4,{fuel=6},"grid")
 
-chapter("Обратная тара","cargo",12,2,"thermal",3)
+chapter()
 raw("titan","Титановая руда","mine",60,24)
 r("dust","Титановый порошок","mill",2,4,32,{titan=2})
 r("foil","Титановая фольга","roll",4,4,40,{dust=2,alloy=1})
@@ -95,7 +96,7 @@ raw("water","Подпиточная вода","pump",6,64,"utility")
 u("fluid","Оборотная жидкость","cool",6,96,{water=6})
 u("thermal","Тепловая генерация","heat",1,4,{fuel=6,fluid=6},"grid")
 
-chapter("Ноктис","dock",24,1,"uranium",3)
+chapter()
 r("shell","Корпус кассеты","press",2,6,32,{alloy=1,plate=1})
 r("lens","Фокусирующая линза","optic",2,6,48,{glass=2,solvent=1})
 r("bus","Силовая шина","roll",4,4,48,{coil=2,foil=1})
@@ -109,7 +110,7 @@ r("case","Урановая кассета","pack",2,60,48,{core=6,shell=2},nil,"
 r("shipment","Груз кассет","port",2,60,16,{case=2},nil,"remote")
 u("spent","Отработанный модуль","atom",2,640,{shipment=2})
 
-chapter("Восемь линий","orbital",30,8,"loop",3)
+chapter()
 r("link","Оптический канал","optic",2,8,64,{lens=2,cable=2,chip=2})
 r("processor","Бортовой вычислитель","mount",1,8,112,{link=1,control=1,bus=2})
 r("array","Антенная секция","fab",1,10,96,{radar=1,frame=1,cable=2})
@@ -120,4 +121,7 @@ r("orbital","Орбитальный узел","orbit",1,60,256,{shell6=1,thruste
 u("spentpack","Возвратный пакет","sort",2,80,{spent=2})
 u("plut","Плутониевая кассета","pack",1,160,{spentpack=2})
 u("sealed","Запечатанный остаток","cycle",1,80,{plut=1})
+for i,ch in ipairs(C.chapters) do
+  assert(C.by[ch.goal] and C.by[ch.goal].age<=i and C.story.radio[i],ch.goal)
+end
 return C

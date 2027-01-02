@@ -1,3 +1,4 @@
+local L=dofile(debug.getinfo(1,"S").source:sub(2):match("(.*[/\\])").."language.lua")
 -- Legacy slot ownership is read only. New lines require a confirmed branch.
 local D={}
 local H=dofile(debug.getinfo(1,"S").source:sub(2):match("(.*[/\\])").."hooks.lua")
@@ -127,10 +128,10 @@ function D.refresh(d,h,now)
   if changed then P.commit(plan,rows) end
 end
 local function problem(a,b)
-  if a.modules>1 or b.modules>1 then return "Один узел на платформу" end
-  if b.level==1 and (b.inCount or 0)>0 then return "Единственный вход разъединителя занят" end
-  if a.level==2 and (a.outCount or 0)>0 then return "Единственный выход соединителя занят" end
-  return "Нет свободного входа или выхода"
+  if a.modules>1 or b.modules>1 then return L("One router per platform","Один узел на платформу") end
+  if b.level==1 and (b.inCount or 0)>0 then return L("Splitter input occupied","Единственный вход разъединителя занят") end
+  if a.level==2 and (a.outCount or 0)>0 then return L("Merger output occupied","Единственный выход соединителя занят") end
+  return L("No free input or output","Нет свободного входа или выхода")
 end
 function D.connect(h,now,request)
   local plan=h.plan
@@ -138,11 +139,11 @@ function D.connect(h,now,request)
   plan.previewChecks={}
   for id,pin in pairs(h.hooks or {}) do
     local a,b=pin[1],pin[2]
-    if pin.used then pin.status="Лента установлена"
+    if pin.used then pin.status=L("Conveyor installed","Лента установлена")
     elseif not pin.status and a and b and a~=b then
-      if not plan.write or plan.error then pin.status="Нет доступа к схеме"
-      elseif #plan.records>=64 then pin.status="Достигнут лимит линий"
-      elseif a.moving or b.moving then pin.status="Поставьте обе платформы"
+      if not plan.write or plan.error then pin.status=L("Route data unavailable","Нет доступа к схеме")
+      elseif #plan.records>=64 then pin.status=L("Line limit reached","Достигнут лимит линий")
+      elseif a.moving or b.moving then pin.status=L("Place both platforms","Поставьте обе платформы")
       elseif not D.available(a,b) then pin.status=problem(a,b)
       else
         local checks=previous[id] or {}
@@ -150,24 +151,24 @@ function D.connect(h,now,request)
         local f,g,path=propose(a,b,h,checks,now,request and request.id==id)
         if f then
           pin.ready=true
-          pin.status=("1 → 2   /   %.1f м   /   питание на столе 1"):format(path.len/100)
+          pin.status=(L("1 → 2   /   %.1f m   /   power platform 1","1 → 2   /   %.1f м   /   питание на столе 1")):format(path.len/100)
           if request and request.id==id and request.a==a.id and request.b==b.id then
             local rows={}
             for i,r in ipairs(plan.records) do rows[i]=r end
             rows[#rows+1]={a=a.pos,b=b.pos,aid=a.id,bid=b.id,sa=f.code,sb=g.code,
               owner=3,slot=1,hook=id,tier=1,seen=true,deploy=now+.75}
             if h.P.commit(plan,rows) then
-              pin.ready=false;pin.used=true;pin.status="Монтаж"
+              pin.ready=false;pin.used=true;pin.status=L("Building","Монтаж")
               f.pair=#rows;g.pair=#rows
               a.outCount=(a.outCount or 0)+1;b.inCount=(b.inCount or 0)+1
               ghost(h,f,g,"deploy"..#rows,path);h.ghosts[#h.ghosts].grow=.06
               print("[IF] Confirmed branch "..f.code.." -> "..g.code.."\n")
-            else pin.status="Не удалось сохранить линию" end
+            else pin.status=L("Could not save line","Не удалось сохранить линию") end
           else
             h.ghosts[#h.ghosts+1]={key=id,s=f,t=g,path=path}
           end
         else
-          pin.status="Проверьте свободные грани, рельеф, уклон и длину 1,4–20 м"
+          pin.status=L("Check clearance, slope and length (1.4–20 m)","Проверьте свободные грани, рельеф, уклон и длину 1,4–20 м")
         end
       end
     end
