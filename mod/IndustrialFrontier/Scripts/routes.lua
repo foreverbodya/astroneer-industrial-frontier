@@ -105,7 +105,17 @@ function R.step(q,link,now,move)
   if link.s.mode=="crane" then delay=math.max(delay,3) end
   if not q.a or q.path~=link.path or R.distance(q.a,link.s.pos)>25 or R.distance(q.b,link.t.pos)>25 then
     q.path=link.path
-    q.entries={}; q.next=now; q.a=link.s.pos; q.b=link.t.pos;q.held=nil
+    q.entries={}; q.next=now; q.a=link.s.pos; q.b=link.t.pos;q.held=nil;q.paused=nil
+  end
+  if link.offline then
+    q.paused=q.paused or now;link.paused=q.paused
+    return "unpowered"
+  end
+  if q.paused then
+    local elapsed=math.max(0,now-q.paused)
+    for _,e in ipairs(q.entries) do e.start=e.start+elapsed;e.finish=e.finish+elapsed end
+    if q.held then q.held=q.held+elapsed end
+    q.next=q.next+elapsed;q.paused=nil;link.paused=nil
   end
   -- Freeze the entire run while the lead package waits for a slot. Otherwise
   -- every overdue reservation would fire on consecutive server ticks.

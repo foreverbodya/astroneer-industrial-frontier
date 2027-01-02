@@ -4,11 +4,29 @@ local function module(file) return dofile(dir..file..".lua") end
 local A,R,V=module("astro"),module("routes"),module("visuals")
 local cfg=module("settings")
 local H,B=module("industry"),module("building")
-local U,M,P=module("builder"),module("panel"),module("plans")
-local K,I=module("handset"),module("interact")
-local D=module("research")
-local N,L=module("network"),module("layout")
-local routing,nodes={},{}
+local P,I=module("plans"),module("interact")
+local N,Placement=module("network"),module("placement")
+local deviceIds={"IF_Roll_IT","IF_Junction_IT","IF_Sorter_IT","IF_Logic_IT","IF_Filter_IT"}
+local function recipes(u,pc)
+  if u.recipes then return end
+  local s=FindFirstOf("AstroGameState")
+  if not s:IsValid() or not pc.PlayerState:IsValid() then return end
+  local known={}
+  local entries=s.UnlockedItemTypes
+  for i=1,#entries do
+    local entry=entries[i]
+    if entry:IsValid() then known[entry:GetAddress()]=true end
+  end
+  for _,id in ipairs(deviceIds) do
+    local t=StaticFindObject("/Game/Mods/IndustrialFrontier/"..id.."."..id.."_C")
+    if t:IsValid() and not known[t:GetAddress()] and t:GetCDO().CatalogData.UnlockCost==0 then
+      pc:ServerRequestUnlockItem(t,false)
+    end
+  end
+  u.recipes=true
+end
+local routing,nodes,power={},{},{}
+local powerClass
 local Tooltip=module("tooltip")
 local W=module("walkway")
 local walk={}
@@ -21,28 +39,15 @@ local function carry()
     print("[IF] Carry stopped "..tostring(msg).."\n")
   end
 end
-local u,plan,ghost=U.new(),nil,{}
+local u,plan,ghost={},nil,{}
 local view={}
-local inputHandle
-local function bindControls()
-  if inputHandle then return end
-  for key,action in pairs({J="research",F2="legacy",F3="face",F4="lines",F5="kit",F6="toggle",F7="accept",F8="next",F9="tier",F10="back"}) do
-    RegisterKeyBindAsync(Key[key],function() U.input(u,action) end)
-  end
-  RegisterKeyBindAsync(Key.F,function()
-    if u.hover and not u.open then u.use=u.hover.key end
-  end)
-  inputHandle=LoopInGameThreadWithDelay(16,function()
-    if not u.hud or (not u.open and not u.hint) then return end
-    local ok,action=pcall(M.click,u)
-    if ok and action then U.input(u,action) end
-  end)
-  print("[IF] Conveyor tool ready (F6)\n")
-end
+local placement={}
 local function aim(pc,links,now)
-  if pc.Pawn:IsValid() and not u.open then
+  if pc.Pawn:IsValid() then
     local ok,msg=pcall(function()
-      I.update(u,pc,view,links,A,R,plan,P,U,now)
+      recipes(u,pc)
+      V.equipment(view,pc,now,R,nodes,A)
+      I.update(u,pc,view,links,A,R,plan,P,now)
       Tooltip.show(u,view)
     end)
     if not ok then
@@ -50,38 +55,6 @@ local function aim(pc,links,now)
       if not u.aimError then u.aimError=true;print("[IF] Cursor error "..tostring(msg).."\n") end
     end
   end
-end
-local function tool(pc,world,ports,now,creative,over)
-  bindControls()
-  if u.open and not u.research and u.keys[1]=="kit" then
-    table.remove(u.keys,1)
-    if creative then u.getKit=true else u.recipes=true end
-  end
-  local ok,msg=pcall(K.update,u,plan,pc,A,V,now)
-  if not ok and not u.kitError then u.kitError=true;print("[IF] Handset error "..tostring(msg).."\n") end
-  if not u.deviceError then
-    local done,err=pcall(V.equipment,view,pc,now,R)
-    if not done then u.deviceError=true;print("[IF] Device model error "..tostring(err).."\n") end
-  end
-  if u.network==nil then u.network=true end
-  if u.open and not u.research and u.keys[1]=="legacy" then
-    table.remove(u.keys,1)
-    u.network=not u.network
-    u.from=nil;u.focus=nil;u.edge=nil;u.selected=nil;u.removing=nil;u.preview=nil;u.probe=nil;u.notice=nil
-  end
-  local h={A=A,R=R,cfg=cfg,plan=plan,P=P,creative=creative,over=over,N=N,nodes=nodes,kit=u.kit and u.kit.inBag}
-  if u.open and not u.research and u.keys[1]=="research" then
-    table.remove(u.keys,1)
-    u.research={index=1};u.preview=nil;u.notice=nil
-  end
-  if u.research then D.update(u,pc,table.remove(u.keys,1),now)
-  elseif u.network then L.update(u,h,now,table.remove(u.keys,1))
-  else U.update(u,ports,pc.Pawn:K2_GetActorLocation(),h,now) end
-  if u.open or over then u.hover=nil;u.use=nil;Tooltip.hide(u) end
-  M.draw(u,pc,now)
-  if u.open and u.preview then
-    V.draw(ghost,world,pc,{u.preview},now,1,R)
-  elseif ghost.spans and next(ghost.spans) then V.clear(ghost) end
 end
 local buildings={}
 local factory
@@ -129,8 +102,10 @@ local function run()
     V.clear(view)
     V.clear(ghost)
     Tooltip.hide(u)
-    M.clear(u)
-    u,plan,ghost=U.new(),P.new(dir,cfg,auth),{}
+    placement={}
+    power=N.power(power,{},{})
+    powerClass=StaticFindObject("/Script/Astro.PowerComponent")
+    u,plan,ghost={},P.new(dir,cfg,auth),{}
     factory=auth and cfg.production and H.new(dir,cfg) or nil
     queues,locks,view={},{},{}
     paths={};routing={};nodes={}
@@ -141,22 +116,14 @@ local function run()
   local now=game:GetTimeSeconds(context)
   local localPlayer=pc:IsValid() and pc:IsLocalController()
   P.update(plan,instance,localPlayer,now)
-  if auth and not localPlayer then
-    local ok,msg=pcall(K.server,plan,game,instance,A,now)
-    if not ok and not plan.kitError then plan.kitError=true;print("[IF] Kit request error "..tostring(msg).."\n") end
-  end
-  local inspecting=u.open or #u.keys>0 or #plan.records>0
-  if not auth then
-    local interval=cfg.quality==0 and not inspecting and not u.kit and 0.5 or 0
-    if now>=lastScan and now-lastScan<interval then return end
-    lastScan=now
-  end
+  local inspecting=#plan.records>0
   local ports={}
   local cranes,trade=false,false
   local racks=FindAllOf("Storage_Medium_C") or {}
   if #racks>cfg.maxRacks then
+    power=N.power(power,{},{})
     W.clear(walk)
-    if localPlayer and pc.Pawn:IsValid() then pcall(tool,pc,world,ports,now,false,true) end
+    V.clear(ghost);Tooltip.hide(u)
     if lastCount~=-1 then print("[IF] Rack budget exceeded. Automation paused.\n") end
     H.stop(factory);queues={};V.clear(view);B.update(buildings,world,{});lastCount=-1
     return
@@ -186,24 +153,23 @@ local function run()
   end
   local endpoints={}
   for i,p in ipairs(ports) do endpoints[i]=p end
-  local choosing=localPlayer and pc.Pawn:IsValid() and (u.open or #u.keys>0)
-  local network=choosing
-  for _,row in ipairs(plan.records) do if row.sa then network=true;break end end
+  local rolls=FindAllOf("IF_Roll_C") or {}
+  local here=localPlayer and pc.Pawn:IsValid() and pc.Pawn:K2_GetActorLocation()
+  local ghosts={}
   nodes={}
-  if network then
-    nodes=N.scan(A,worldId,ports,plan,choosing and pc.Pawn:K2_GetActorLocation(),R,P)
+  if #rolls>0 or inspecting then
+    nodes=N.scan(A,worldId,ports,plan,#rolls>0 and here,R,P)
+    local h={A=A,R=R,N=N,P=P,plan=plan,cfg=cfg,nodes=nodes,ghosts=ghosts}
+    local items=Placement.collect(rolls,nodes,worldId)
+    Placement.refresh(placement,h,now)
     N.attach(nodes,plan,P,endpoints)
-  end
+    if here and plan.write then placement=Placement.track(placement,h,items,now) end
+  else placement={} end
   local links=R.match(endpoints,cfg.range*100,cfg.priced,paths,now,A.terrain,cfg.verbose and report)
-  local budget=N.allocate(links,cfg.priced and not creative)
-  for _,n in ipairs(nodes) do n.balance=budget[n] or n.rolls*1000 end
+  N.allocate(links,false)
+  power=N.power(power,nodes,links,auth,powerClass,cfg.splitterPower or 2,plan,P,now)
   routing=N.dispatch(nodes,queues,routing,now,cfg.rules)
-  if localPlayer and pc.Pawn:IsValid() then
-    local ok,msg=pcall(tool,pc,world,ports,now,creative,false)
-    if not ok and not u.warned then
-      u.warned=true;print("[IF] Tool error "..tostring(msg).."\n")
-    end
-  end
+  if here then V.project(ghost,world,ghosts) end
   local keep={}
   for _,l in ipairs(links) do
     if auth then
@@ -258,10 +224,11 @@ handle=LoopInGameThreadWithDelay(100,function()
   if failures==1 then print("[IF] Tick failed: "..tostring(msg).."\n") end
   if failures>=3 then
     pcall(H.stop,factory)
+    pcall(N.power,power,{},{})
     pcall(V.clear,view)
     pcall(V.clear,ghost)
     pcall(W.clear,walk)
-    pcall(M.clear,u)
+    pcall(Tooltip.hide,u)
     print("[IF] Paused after repeated errors.\n")
     CancelDelayedAction(handle)
     if animation then CancelDelayedAction(animation) end

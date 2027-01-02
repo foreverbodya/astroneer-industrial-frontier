@@ -29,6 +29,7 @@ function V.reveal(v,id)
   v.hidden[id]=nil
 end
 function V.clear(v)
+  for _,h in pairs(v.projections or {}) do destroy(h) end;v.projections={}
   for id in pairs(v.hidden or {}) do V.reveal(v,id) end
   for _,h in pairs(v.spans or {}) do destroy(h) end
   v.spans={}
@@ -50,8 +51,8 @@ local function equipment(item,level)
   local root=item:GetMeshComponent()
   if not valid(root) then return end
   local groups={}
-  local function part(color,x,y,z,w,d,height,angle,round)
-    local key=color..(round and "o" or "")
+  local function part(color,x,y,z,w,d,height,angle,round,channel)
+    local key=channel or color..(round and "o" or "")
     local m=groups[key]
     if not m then
       m=component(v,h,true)
@@ -63,7 +64,55 @@ local function equipment(item,level)
     m:AddInstance(v.math:MakeTransform({X=x,Y=y,Z=z},{Pitch=0,Yaw=angle or 0,Roll=0},
       {X=w/100,Y=d/100,Z=height/100}),false)
   end
-  if level==0 then
+  if level==1 then
+    local function slab(color,r,corner,z,height)
+      part(color,0,0,z,2*r,2*(r-corner),height)
+      for _,s in ipairs({-1,1}) do
+        part(color,0,s*(r-corner/2),z,2*(r-corner),corner,height)
+        for _,t in ipairs({-1,1}) do
+          part(color,s*(r-corner),t*(r-corner),z,corner*2,corner*2,height,0,true)
+        end
+      end
+    end
+    slab("dark",112,26,20,30)
+    slab("white",127,32,49,32)
+    slab("blue",128,33,67,10)
+    slab("tread",124,30,83,22)
+    part("dark",0,0,130,135,135,94)
+    for _,x in ipairs({-95,95}) do
+      for _,y in ipairs({-95,95}) do
+        part("white",x,y,133,64,64,106,0,true)
+        part("blue",x,y,96,66,66,10,0,true)
+      end
+    end
+    slab("metal",123,28,185,20)
+    slab("white",127,32,210,35)
+    slab("blue",125,30,230,9)
+    slab("white",119,28,240,12)
+    part("dark",0,0,249,106,106,8,0,true)
+    part("blue",0,0,254,89,89,6,0,true)
+    for i=0,3 do
+      local deg=i*90
+      local dx,dy=math.cos(math.rad(deg)),math.sin(math.rad(deg))
+      local function trim(c,x,y,z,w,d,height,yaw,key)
+        part(c,x*dx-y*dy,x*dy+y*dx,z,w,d,height,deg+(yaw or 0),false,key)
+      end
+      trim("tread",91,0,97,54,130,8)
+      for j=0,3 do trim("metal",76+j*13,0,103,7,126,5) end
+      for _,s in ipairs({-1,1}) do
+        trim("dark",92,s*66,139,58,9,75)
+        trim("yellow",115,s*65,112,18,8,13)
+        trim("metal",115,s*74,169,16,20,9)
+      end
+      trim("dark",126,0,209,6,89,22)
+      trim("stop",130,0,209,5,72,10,0,"lamp"..(i+1))
+      trim("dark",87,0,247,26,57,4)
+      trim("stop",87,0,250,13,44,4,0,"lamp"..(i+1))
+      trim("white",21,0,259,34,10,5)
+    end
+    root:SetVisibility(false,false)
+    return groups
+  elseif level==0 then
     part("metal",0,0,66,125,125,116,0,true)
     for z=25,105,16 do part("dark",0,0,z,135,135,11,0,true) end
     for _,z in ipairs({10,124}) do part("blue",0,0,z,151,151,14,0,true) end
@@ -82,7 +131,7 @@ local function equipment(item,level)
       part("dark",side*19,0,198,23,32,220)
       part(c,side*32,0,198,6,13,157)
       for i=1,level do part("white",side*27,(i-(level+1)/2)*29,333,6,16,24) end
-      if level>=2 then
+      if level==4 then
         for _,sign in ipairs({-1,1}) do
           local i=side==1 and (sign==1 and 1 or 2) or (sign==1 and 4 or 3)
           part("dark",side*20,sign*76,196,16,95,21)
@@ -92,34 +141,74 @@ local function equipment(item,level)
     end
     return groups
   end
-  part("blue",0,0,23,99,94,58,0,true)
-  part("white",0,0,56,110,101,32,0,true)
-  part("dark",0,0,77,99,80,40)
-  for _,s in ipairs({-1,1}) do
-    part("white",0,43*s,83,94,12,52)
-    part("blue",0,43*s,110,78,13,9)
-    part("yellow",42*s,0,98,12,63,17)
-    part("ready",6,13*s,123,12,42,8,s*51)
-  end
-  for x=-28,28,14 do part("tread",x,0,105,11,63,17) end
+  part("dark",0,0,53,98,94,83)
+  part("white",0,0,92,116,100,14)
+  for j=-1,1 do part("yellow",j*28,0,107,14,72,16) end
   root:SetVisibility(false,false)
-  if valid(item.TooltipComponent) then item.TooltipComponent:SetTooltipTitle(FText("МОНТАЖНИК КОНВЕЙЕРОВ")) end
   return groups
 end
-function V.handset(item) return equipment(item) end
-function V.equipment(v,pc,now,R)
+local function signal(part,a,node)
+  local front,right=a:GetActorForwardVector(),a:GetActorRightVector()
+  local function dot(a,b)return a.X*b.X+a.Y*b.Y+a.Z*b.Z end
+  local colors={}
+  if node then
+    for _,f in ipairs(node.edges) do
+      local x,y=dot(front,f.outward),dot(right,f.outward)
+      local j=math.abs(x)>math.abs(y) and (x>0 and 1 or 3) or (y>0 and 2 or 4)
+      colors[j]=node.offline and "stop" or (f.role=="out" and "ready" or "yellow")
+    end
+  end
+  part.colors=part.colors or {}
+  for j=1,4 do
+    local m=part.groups["lamp"..j]
+    local color=colors[j] or "metal"
+    if valid(m) and part.colors[j]~=color then
+      local mat=m:GetMaterial(0)
+      if valid(mat) then tint(mat,color);part.colors[j]=color end
+    end
+  end
+end
+local function shell(a,A,closed)
+  local parts=a:K2_GetComponentsByClass(StaticFindObject("/Script/Engine.StaticMeshComponent"))
+  for i=1,#parts do
+    local m=parts[i]:get()
+    if valid(m) then
+      local key=m:GetFName():ToString()
+      if key=="Root" or key=="StaticMesh" or key=="StaticMesh1" then m:SetVisibility(not closed,false) end
+    end
+  end
+  local c=a:GetComponentByClass(A.cls)
+  if not valid(c) then return end
+  for i=1,#c.Slots do
+    local s=c.Slots[i]
+    if s.SlotTier==1 and not s.bIsBodySlot then
+      local ref={Component=c,SlotName=s.Name}
+      if A.st:SlotValid(ref) then A.st:SetSlotHidden(ref,closed) end
+    end
+  end
+end
+function V.equipment(v,pc,now,R,nodes,A)
   if now<(v.nextDevice or 0) then return end
-  v.nextDevice=now+.8
+  v.nextDevice=now+.35
   local here=pc.Pawn:K2_GetActorLocation()
   local seen={}
-  for i,class in ipairs({"IF_Roll_C","IF_Junction_C","IF_Sorter_C","IF_Router_C","IF_Logic_C"}) do
+  local held=pc.Pawn.HeldItem
+  local placing=valid(held) and held:GetClass():GetFName():ToString()=="IF_Roll_C"
+  local mounted={}
+  for _,n in ipairs(nodes) do if n.level==1 then mounted[n.device:GetAddress()]=n end end
+  for i,class in ipairs({"IF_Roll_C","IF_Junction_C","IF_Sorter_C","IF_Logic_C","IF_Filter_C"}) do
     for _,a in ipairs(FindAllOf(class) or {}) do
       if valid(a) and not a.bHidden and R.distance(a:K2_GetActorLocation(),here)<3500 then
         local id=a:GetAddress()
         local part=v.devices and v.devices[id]
-        if not part then part={groups=equipment(a,i-1)} end
+        if not part then part={groups=equipment(a,({0,1,2,4})[i])} end
         seen[id]=part
-        local visible=i==1 or not a.REP_ShouldExpand
+        local visible=i==1 or i==5 or not a.REP_ShouldExpand
+        if i==2 and part.groups then
+          visible=visible and not placing
+          if part.visible~=visible then shell(a,A,visible) end
+          if visible then signal(part,a,mounted[id]) end
+        end
         if part.visible~=visible then
           for _,m in pairs(part.groups or {}) do if valid(m) then m:SetVisibility(visible,false) end end
           part.visible=visible
@@ -205,7 +294,9 @@ local function bind(v,h,i,x)
   return t
 end
 local function sync(v,h,l,now,limit)
-  local jam=not l.t.empty
+  h.paused=l.paused
+  now=l.paused or now
+  local jam=l.offline or not l.t.empty
   if h.jam~=jam and valid(h.light) then tint(h.light,jam and "stop" or "ready") end
   h.jam=jam
   local entries=l.traffic or {}
@@ -237,7 +328,7 @@ function V.animate(v,now)
     if valid(h.actor) and valid(h.treads) then
       local dt=math.max(0,math.min(now-h.last,.16))
       h.last=now
-      if not h.stall or now<h.stall then
+      if not h.paused and (not h.stall or now<h.stall) then
         h.phase=(h.phase+dt*h.speed)%h.plan.pitch
         if h.path then
           local index=math.floor(16*h.phase/h.plan.pitch)
@@ -254,7 +345,7 @@ function V.animate(v,now)
       end
       for i=1,h.active do
         local t=h.cargo[i]
-        local clock=h.stall and h.stall<=h.sample and h.sample or now
+        local clock=h.paused or (h.stall and h.stall<=h.sample and h.sample or now)
         local x=B.position(h.plan,t.start,t.finish,clock,t.index)
         if x and t.at~=x and valid(t.mesh) then
           if h.path then
@@ -313,5 +404,48 @@ function V.draw(v,world,pc,routes,now,quality,R)
   for id in pairs(v.hidden) do if not v.visible[id] then V.reveal(v,id) end end
   V.animate(v,now)
   return n
+end
+-- One instanced projection per moving span. Never create collision or traffic
+-- for a preview, and never reconstruct a complete belt for each mouse sample.
+function V.project(v,world,ghosts)
+  v.projections=v.projections or {}
+  local keep={}
+  for _,l in ipairs(ghosts) do
+    if not valid(v.cls) and not init(v) then return end
+    local function endPoint(f)
+      return {X=f.pos.X+106*f.up.X,Y=f.pos.Y+106*f.up.Y,Z=f.pos.Z+106*f.up.Z}
+    end
+    local a,b=endPoint(l.s),endPoint(l.t)
+    local h=v.projections[l.key]
+    if not h or not valid(h.actor) then
+      local actor=world:SpawnActor(v.cls,a,{Pitch=0,Yaw=0,Roll=0})
+      if not valid(actor) then return end
+      actor:SetActorEnableCollision(false)
+      actor.StaticMeshComponent:SetMobility(2)
+      h={actor=actor,origin=a};v.projections[l.key]=h
+      h.mesh=component(v,h,true);h.mesh:SetStaticMesh(v.cube)
+      h.mat=h.mesh:CreateDynamicMaterialInstance(0,v.material,FName("None"))
+    end
+    keep[l.key]=true
+    if valid(h.mat) then tint(h.mat,l.blocked and "stop" or "ready") end
+    local function sample(t)
+      if l.path then return T.world(l.path,t*l.path.len,0,0) end
+      return {X=a.X+t*(b.X-a.X),Y=a.Y+t*(b.Y-a.Y),Z=a.Z+t*(b.Z-a.Z)}
+    end
+    local data={}
+    for i=1,16 do
+      local x,y=sample((i-1)/16),sample(i/16)
+      local delta={X=y.X-x.X,Y=y.Y-x.Y,Z=y.Z-x.Z}
+      local len=math.sqrt(delta.X^2+delta.Y^2+delta.Z^2)
+      local p={X=(x.X+y.X)/2-h.origin.X,Y=(x.Y+y.Y)/2-h.origin.Y,Z=(x.Z+y.Z)/2-h.origin.Z}
+      local rot=v.math:MakeRotFromXZ(delta,l.s.up)
+      data[i]=v.math:MakeTransform(p,rot,{X=math.max(1,len*.71)/100,Y=1.28,Z=.09})
+    end
+    if not h.ready then
+      for _,t in ipairs(data) do h.mesh:AddInstance(t,false) end
+      h.ready=true
+    else h.mesh:BatchUpdateInstancesTransforms(0,data,false,true,true) end
+  end
+  for k,h in pairs(v.projections) do if not keep[k] then destroy(h);v.projections[k]=nil end end
 end
 return V

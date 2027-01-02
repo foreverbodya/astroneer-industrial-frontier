@@ -16,12 +16,11 @@ const string button = "Components/Actuators/Actuator_Button";
 const string buttonIT = items + "Actuators/Actuator_Button_IT";
 const string metal = "Intermediates/", alloy = "Composites/";
 var types = new (string id,string title,string hint,string first,string second,int cost,bool small)[] {
-    ("IF_Tool","Монтажник","Откройте рюкзак и наведите на инструмент",metal+"Copper",metal+"Glass",0,true),
-    ("IF_Roll","Конвейерная катушка","Установите на платформу для подключения лент","Minables/Compound",metal+"Aluminum",0,true),
-    ("IF_Junction","Разветвитель MK.1","Распределение и слияние потоков",metal+"Aluminum",metal+"Copper",1500,false),
-    ("IF_Sorter","Сортировщик MK.2","Распределение по образцам",metal+"Plastic",metal+"Copper",5000,false),
-    ("IF_Router","Маршрутизатор MK.3","Приоритеты и пропорции",alloy+"TitaniumAlloy",alloy+"Graphene",15000,false),
-    ("IF_Logic","Контроллер MK.4","Логические правила маршрутизации",alloy+"NanoCarbonAlloy",alloy+"Diamond",50000,false)
+    ("IF_Roll","Конвейер","Установите на платформу и перенесите в гнездо другой платформы","Minables/Compound",metal+"Aluminum",0,true),
+    ("IF_Junction","Разъединитель","Один вход, до трёх выходов по очереди",metal+"Aluminum",metal+"Copper",0,false),
+    ("IF_Sorter","Соединитель","До трёх входов и один выход",metal+"Aluminum",metal+"Glass",0,false),
+    ("IF_Logic","Программируемый","Меняйте направление лент и установите фильтры",alloy+"NanoCarbonAlloy",alloy+"Diamond",0,false),
+    ("IF_Filter","Фильтр конвейера","Вставьте в нижнее гнездо программируемого узла. Образцы ставьте сверху",metal+"Plastic",metal+"Copper",0,true)
 };
 UAsset Load(string path) {
     var asset=new UAsset(Path.Combine(args[0],"Astro/Content/"+path+".uasset"),EngineVersion.VER_UE4_27);
@@ -79,6 +78,7 @@ void Text(JToken e,string property,string text){
     t["HistoryType"]="Base";t["TableId"]=null;t["Namespace"]="";t["Value"]="";
     t["CultureInvariantString"]=text;
 }
+var initial=Json(Load("InitialUnlocks_Generous"));
 var master=Json(Load(catalog));
 var fab=Json(Load(printer));
 int group=40;
@@ -112,9 +112,11 @@ foreach(var spec in types){
     Rename(actor,bp,it,spec.id);
     Write(actor,folder+spec.id);
     Write(itemType,folder+spec.id+"_IT");
+    AddEntry(initial,"ItemTypes",folder+spec.id+"_IT");
     AddEntry(master,"ItemTypes",folder+spec.id+"_IT");
     AddEntry(fab,"Blueprints",folder+spec.id);
     Console.WriteLine("Built "+spec.id);
 }
+Write(Materialize(initial),"InitialUnlocks_Generous");
 Write(Materialize(master),catalog);
 Write(Materialize(fab),printer);

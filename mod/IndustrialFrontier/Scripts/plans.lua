@@ -24,25 +24,30 @@ end
 function P.encode(records,seq)
   local lines={"IFB1 "..seq}
   for _,r in ipairs(records) do
-    if r.sa then lines[1]="IFB2 "..seq end
+    if r.owner then lines[1]="IFB3 "..seq
+    elseif r.sa and lines[1]:sub(1,4)=="IFB1" then lines[1]="IFB2 "..seq end
     lines[#lines+1]=r.tier.." "..coord(r.a).." "..coord(r.b)..(r.sa and (" "..r.sa.." "..r.sb) or "")
+      ..(r.owner and (" "..r.owner.." "..r.slot) or "")
   end
   return table.concat(lines,"\n").."\nEND\n"
 end
 function P.decode(text)
   if not text or #text>16384 then return end
-  local n=text:match("^IFB[12] (%d+)\n")
+  local n=text:match("^IFB[123] (%d+)\n")
   if not n or #n>12 then return end
   local records={}
   for line in text:gmatch("[^\n]+") do
-    local level,a,b,sa,sb=line:match("^([123]) (%S+) (%S+) (%d+) (%d+)$")
+    local base,owner,slot=line:match("^(.-) ([12]) (%d+)$")
+    if not base or not base:match("^%d %S+ %S+ %d+ %d+$") then base=line;owner=nil;slot=nil end
+    if slot and #slot>10 then return end
+    local level,a,b,sa,sb=base:match("^([123]) (%S+) (%S+) (%d+) (%d+)$")
     if level then
       sa,sb=tonumber(sa),tonumber(sb)
       if sa<1 or sa>256 or sb<1 or sb>256 then return end
     else level,a,b=line:match("^([123]) (%S+) (%S+)$") end
     if level then
       if #records>=64 or not xyz(a) or not xyz(b) then return end
-      records[#records+1]={a=xyz(a),b=xyz(b),tier=tonumber(level),sa=sa,sb=sb}
+      records[#records+1]={a=xyz(a),b=xyz(b),tier=tonumber(level),sa=sa,sb=sb,owner=tonumber(owner),slot=tonumber(slot)}
     end
   end
   if P.encode(records,tonumber(n))==text then return records,tonumber(n) end
@@ -118,6 +123,37 @@ function P.assign(h,ports,creative)
           p.pair=i;p.role=first and "out" or "in";p.tier=r.tier
           p.supports=p.modules[r.tier];p.free=creative
           break
+        end
+      end
+    end
+  end
+end
+-- Dedicated clients don't receive NetActualLoad. Send only the energized
+-- splitter ends in the same local bridge as the matching route revision.
+function P.power(h,nodes,now)
+  local file=h.path.."_power.txt"
+  if h.auth then
+    local bits={}
+    for _,n in ipairs(nodes) do
+      if n.level==1 and not n.offline then
+        for _,f in ipairs(n.edges) do bits[#bits+1]=" "..f.pair..f.role.." " end
+      end
+    end
+    table.sort(bits)
+    local text=h.seq.."|"..table.concat(bits).."|"
+    if h.powerText~=text or file~=h.powerFile or now>=(h.powerTime or 0) then
+      if write(file,text) then h.powerText=text;h.powerFile=file;h.powerTime=now+3 end
+    end
+  else
+    if now>=(h.powerTime or 0) or h.powerFile~=file then
+      h.powerText=read(file) or "";h.powerTime=now+.25;h.powerFile=file
+    end
+    local text=h.powerText or ""
+    if text:match("^(%d+)|.*|$")~=tostring(h.seq) then return end
+    for _,n in ipairs(nodes) do
+      if n.level==1 then
+        for _,f in ipairs(n.edges) do
+          if text:find(" "..f.pair..f.role.." ",1,true) then n.offline=false;break end
         end
       end
     end

@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath $Destination).Path
 if(!(Test-Path "$root\Astro\Binaries\Win64\ue4ss\Mods\IndustrialFrontier\Scripts\layout.lua")){
-  throw 'Expected an isolated Frontier 0.7 installation.'
+  throw 'Expected an isolated Frontier 0.8 installation.'
 }
 if((Get-Content -LiteralPath "$root\build.version" -First 1) -notmatch '^1\.47\.12\.0 '){throw 'Unsupported game build.'}
 $kind=if($Role -eq 'Client'){'WindowsNoEditor'}else{'WindowsServer'}
@@ -27,7 +27,7 @@ if((Get-FileHash -LiteralPath $RepakArchive -Algorithm SHA256).Hash -ne '6720d60
 Expand-Archive -LiteralPath $RepakArchive -DestinationPath "$stage\bin"
 $repak="$stage\bin\repak.exe"
 $includes=@()
-foreach($name in 'Components_Medium/Storage_Medium','Components/Actuators/Actuator_Button','Items/ItemTypes/Actuators/Actuator_Button_IT','Items/ItemTypes/Components/StorageRack_Medium','Items/ItemTypes/MasterItemList','Components_Small/Printer_Breadboards_T1'){
+foreach($name in 'InitialUnlocks_Generous','Components_Medium/Storage_Medium','Components/Actuators/Actuator_Button','Items/ItemTypes/Actuators/Actuator_Button_IT','Items/ItemTypes/Components/StorageRack_Medium','Items/ItemTypes/MasterItemList','Components_Small/Printer_Breadboards_T1'){
   foreach($ext in 'uasset','uexp'){$includes+='-i';$includes+="Astro/Content/$name.$ext"}
 }
 & $repak unpack $pak -o "$stage\source" @includes
@@ -39,6 +39,6 @@ if($LASTEXITCODE){throw 'Failed to generate Frontier objects.'}
 & $repak pack "$stage\patch" "$stage\frontier.pak" --version V11
 if($LASTEXITCODE){throw 'Failed to pack the patch.'}
 $entries=& $repak list "$stage\frontier.pak"
-if($LASTEXITCODE -or $entries.Count -ne 28){throw 'Incomplete Frontier package.'}
+if($LASTEXITCODE -or $entries.Count -ne 26){throw 'Incomplete Frontier package.'}
 Copy-Item -LiteralPath "$stage\frontier.pak" -Destination $out
 Write-Output "Installed locally generated $Role patch at $out. Keep it with this test installation."

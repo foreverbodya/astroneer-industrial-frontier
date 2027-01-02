@@ -8,23 +8,43 @@ local function unit(v)local l=math.max(.001,length(v));return {X=v.X/l,Y=v.Y/l,Z
 local function valid(a)return a and a:IsValid() end
 local function name(a)return a:GetFName():ToString() end
 local function vec(a)return {X=a.X,Y=a.Y,Z=a.Z} end
-local routers={IF_Junction_C=1,IF_Sorter_C=2,IF_Router_C=3,IF_Logic_C=4}
+local routers={IF_Junction_C=1,IF_Sorter_C=2,IF_Logic_C=4}
 local function kind(a)
   local t=a:GetFunctionalItemTypeClass()
   return valid(t) and name(t):gsub("_C$","") or name(a:GetClass())
 end
 local function slots(n,c,A,mode)
   local list=c.Slots
+  local samples={}
+  if mode=="program" then
+    local cartridges={}
+    for i=1,#list do
+      local s=list[i]
+      local index=s.Name:ToString():match("^ChildSlot(%d*)$")
+      if index then
+        local j=(tonumber(index) or 0)+1
+        local it=A.st:GetSlotPrimaryItem({Component=c,SlotName=s.Name})
+        if j<=4 and valid(it) and name(it:GetClass())=="IF_Filter_C" then cartridges[j]=true end
+      end
+    end
+    local output
+    for j=1,4 do
+      if cartridges[j] then output=j;n.filters[j]={} end
+      -- Keep the last upper slot free for through traffic even at 3 filters.
+      -- On this rack the upper row starts above slot 2 and wraps to slot 1.
+      if j<4 or cartridges[4] then samples[({8,5,6,7})[j]]=output end
+    end
+  end
   for i=1,#list do
     local s=list[i]
     if s.SlotTier==1 and s.bCanHoldItem and not s.bIsBodySlot then
       local label=s.Name:ToString()
       local ref={Component=c,SlotName=s.Name}
       local item=A.st:GetSlotPrimaryItem(ref)
-      local index=mode=="samples" and label:match("^ChildSlot(%d*)$")
-      local sample=index and (tonumber(index) or 0)+1
-      if sample and sample<=4 then
-        if valid(item) and name(item:GetClass()):match("^ResourceNugget") then n.filters[sample]=kind(item) end
+      local index=label:match("^ChildSlot(%d*)$")
+      local sample=index and samples[(tonumber(index) or 0)+1]
+      if sample then
+        if valid(item) and name(item:GetClass()):match("^ResourceNugget") then n.filters[sample][kind(item)]=true end
       elseif not A.tools:IsSlotReserved(ref) then
         if not valid(item) then
           if mode~="can" or label=="InputSlot" then n.space[#n.space+1]=ref end
@@ -46,9 +66,9 @@ local function inventory(n,a,A,reserved,depth)
   local c=a:GetComponentByClass(A.cls)
   if not valid(c) then return end
   if level then
-    n.modules=n.modules+1;n.level=level;n.random=a.REP_ShouldExpand
+    n.modules=n.modules+1;n.level=level;n.device=a
   end
-  slots(n,c,A,can and "can" or level and level>=2 and "samples" or "rack")
+  slots(n,c,A,can and "can" or level==4 and "program" or "rack")
   if level or can then return end
   for i=1,#c.Slots do
     local s=c.Slots[i]
@@ -93,6 +113,7 @@ local function node(a,A,reserved,station)
     front=vec(a:GetActorForwardVector()),right=vec(a:GetActorRightVector()),items={},space={},filters={},
     modules=0,level=0,rolls=0,edges={}}
   n.station=station
+  n.moving=a:GetMotionState()==1
   local bays={}
   local all=c.Slots
   for i=1,math.min(64,#all) do
@@ -129,7 +150,7 @@ function N.scan(A,worldId,ports,plan,here,R,P)
   local function consider(a,station)
     if valid(a) and (station or name(a:GetClass()):match("^Platform_")) and a:GetWorld():GetAddress()==worldId then
       local pos=a:K2_GetActorLocation()
-      local needed=here and R.distance(here,pos)<3600
+      local needed=(here and R.distance(here,pos)<3600) or (plan.follow and plan.follow[name(a)])
       if not needed then
         for _,r in ipairs(plan.records) do
           if r.sa and (P.near(r.a,pos) or P.near(r.b,pos)) then needed=true;break end
@@ -146,24 +167,25 @@ function N.scan(A,worldId,ports,plan,here,R,P)
   table.sort(nodes,function(a,b) if a.dist==b.dist then return a.id<b.id end;return a.dist<b.dist end)
   return nodes
 end
-local function resolve(nodes,pos,P)
+local function resolve(nodes,pos,P,id)
   local match
   for _,n in ipairs(nodes) do
-    if P.near(n.pos,pos) then if match then return end;match=n end
+    if (id and n.id==id) or (not id and P.near(n.pos,pos)) then if match then return end;match=n end
   end
   return match
 end
 function N.attach(nodes,plan,P,ports)
   for i,r in ipairs(plan.records) do
-    if r.sa then
-      for _,endpt in ipairs({{r.a,r.sa,"out"},{r.b,r.sb,"in"}}) do
-        local n=resolve(nodes,endpt[1],P)
+    if r.sa and not r.suspended then
+      for _,endpt in ipairs({{r.a,r.sa,"out",r.aid},{r.b,r.sb,"in",r.bid}}) do
+        local n=resolve(nodes,endpt[1],P,endpt[4])
         local f=n and n.byCode[endpt[2]]
         if f then
           if f.pair then f.role="conflict"
           else
             f.pair=i;f.role=endpt[3];f.tier=r.tier;f.empty=n.space[1]
-            if f.role=="out" then n.outCount=(n.outCount or 0)+1;f.outIndex=n.outCount end
+            if f.role=="out" then n.outCount=(n.outCount or 0)+1;f.outIndex=n.outCount
+            else n.inCount=(n.inCount or 0)+1 end
             n.edges[#n.edges+1]=f
             ports[#ports+1]=f
           end
@@ -205,7 +227,11 @@ function N.allocate(links,paid)
   table.sort(network,function(a,b)return a.s.pair<b.s.pair end)
   for _,l in ipairs(network) do
     local a,b=l.s.node,l.t.node
-    l.inactive=a.modules>1 or b.modules>1 or (paid and not N.charge(budget,a,b,l.len))
+    local function invalid(n)
+      local x,y=n.inCount or 0,n.outCount or 0
+      return n.modules>1 or (n.level==1 and (x>1 or y>3)) or (n.level==2 and (x>3 or y>1))
+    end
+    l.inactive=invalid(a) or invalid(b) or (paid and not N.charge(budget,a,b,l.len))
     if not l.inactive then
       a.outputs=a.outputs or {};a.outputs[#a.outputs+1]=l
     end
@@ -213,9 +239,13 @@ function N.allocate(links,paid)
   for i=#links,1,-1 do if links[i].inactive then table.remove(links,i) end end
   return budget
 end
+local function accepts(filter,kind)
+  return filter==kind or type(filter)=="table" and filter[kind]
+end
 local function eligible(n,route,item,hasMatch,rule)
+  if route.offline then return false end
   if route.s.node.level<2 then return true end
-  if route.filter and route.filter~=item.kind or not route.filter and hasMatch then return false end
+  if route.filter and not accepts(route.filter,item.kind) or not route.filter and hasMatch then return false end
   if not rule then return true end
   if rule.only and rule.only~=item.kind or rule.exclude==item.kind then return false end
   if rule.reserve and (n.count[item.kind] or 0)<=rule.reserve then return false end
@@ -249,7 +279,7 @@ function N.dispatch(nodes,queues,state,now,rules)
       local chosen=held[item.id]
       if not chosen and now+.0001>=book.next then
         local has=false
-        for i=1,n.outCount or #n.outputs do if n.filters[i]==item.kind then has=true end end
+        for i=1,n.outCount or #n.outputs do if accepts(n.filters[i],item.kind) then has=true end end
         local best
         for k=1,#n.outputs do
           local j=(book.cursor+k-1)%#n.outputs+1
@@ -302,5 +332,33 @@ function N.move(A,id,l)
     end
   end
   return false
+end
+-- Only the authoritative world changes the load on the native power grid.
+function N.power(state,nodes,links,auth,cls,draw,plan,P,now)
+  local keep={}
+  for _,n in ipairs(nodes) do
+    if n.level==1 then
+      local comp=n.device:GetComponentByClass(cls)
+      n.offline=true
+      if valid(comp) then
+        if auth and #n.edges>0 then
+          local id=comp:GetAddress()
+          keep[id]={comp=comp,demand=-draw}
+          if comp:GetNetPowerOutput()~=-draw then comp:SetNetPowerOutput(-draw) end
+        end
+        n.offline=not (comp:IsFullySupplied() and comp.NetActualLoad<=-draw+.001)
+      end
+    end
+  end
+  for id,entry in pairs(state) do
+    if not keep[id] and valid(entry.comp) and entry.comp:GetNetPowerOutput()==entry.demand then
+      entry.comp:SetNetPowerOutput(entry.comp:GetDefaultNetPowerOutput())
+    end
+  end
+  if plan and plan.shared and plan.path then P.power(plan,nodes,now) end
+  for _,l in ipairs(links) do
+    if l.s.node then l.offline=l.s.node.offline or l.t.node.offline end
+  end
+  return keep
 end
 return N

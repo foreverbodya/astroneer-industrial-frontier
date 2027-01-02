@@ -69,7 +69,7 @@ function W.update(s,world,links,pc,auth,R,now)
           if not h then h=make(s,world,l.path,R.track);s.deck[l.key]=h end
           if h then
             local q=l.traffic and l.traffic[1]
-            h.speed=q and q.finish<=now and not l.t.empty and 0 or R.levels[l.s.tier].speed*100
+            h.speed=(l.offline or q and q.finish<=now and not l.t.empty) and 0 or R.levels[l.s.tier].speed*100
             keep[l.key]=true
           end
           break

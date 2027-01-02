@@ -76,30 +76,46 @@ assert(W.contact(deck,feet)==deck[1])
 assert(not W.contact(deck,R.track.world(x.path,100,100,0)))
 assert(not W.contact(deck,R.track.world(x.path,100,0,60)))
 print("Network OK: perimeter, routes, filters, reservations, spool budget, rules, walkway")
-local D=module("research")
-local function valid()return true end
-local cls={IsValid=valid,GetAddress=function()return 98 end,GetCDO=function()
-  return {CatalogData={UnlockCost=1500},Name={ToString=function()return "Router" end}}
-end}
-local game={IsValid=valid,UnlockedItemTypes={},CurrentResearchPointBalance=1499}
-function StaticFindObject(path)assert(path:match("IF_Junction_IT"));return cls end
-function FindFirstOf(k)assert(k=="AstroGameState");return game end
-local requests=0
-local pc={ServerRequestUnlockItem=function(_,t,b)assert(t==cls and not b);requests=requests+1 end}
-local u={open=true,research={index=1}}
-D.update(u,pc,"accept",0)
-assert(not u.research.ready and not u.research.confirm and requests==0)
-game.CurrentResearchPointBalance=1500
-D.update(u,pc,"accept",1)
-assert(u.research.confirm and requests==0)
-D.update(u,pc,"accept",7)
-assert(u.research.confirm and requests==0)
-D.update(u,pc,"accept",8)
-D.update(u,pc,"accept",9)
-assert(requests==1)
-game.UnlockedItemTypes={cls}
-D.update(u,pc,"accept",12)
-assert(not u.research.ready and requests==1)
-D.update(u,pc,"back",13)
-assert(not u.research and u.open)
-print("Research OK: cost, timeout, confirmation, duplicate purchase")
+local e=pad("south",0,-700)
+local third={s={items={},node=b,outIndex=3},t={node=e,empty=true},key="south"}
+b.outputs={x,y,third};b.outCount=3;b.level=1
+local counts={0,0,0}
+state={}
+for i=1,60 do
+  b.items={{id=i,kind="Copper"}}
+  state=dispatch({},i,state)
+  for j,l in ipairs(b.outputs) do counts[j]=counts[j]+#l.s.items end
+end
+assert(counts[1]==20 and counts[2]==20 and counts[3]==20)
+b.level=4;b.filters={{Copper=true,Aluminum=true},{Iron=true}}
+for _,kind in ipairs({"Copper","Aluminum","Iron","Quartz"}) do
+  b.items={{id=1,kind=kind}}
+  dispatch({},100)
+  assert(#b.outputs[({Iron=2,Quartz=3})[kind] or 1].s.items==1)
+end
+print("OK: 60 items split 20/20/20, multi-sample cartridge and overflow")
+local grid={NetActualLoad=0,net=0,IsValid=function()return true end,GetAddress=function()return 22 end,
+  GetNetPowerOutput=function(self)return self.net end,
+  GetDefaultNetPowerOutput=function()return 0 end,
+  SetNetPowerOutput=function(self,value)self.net=value end,
+  IsFullySupplied=function()return true end}
+b.level=1;b.device={GetComponentByClass=function()return grid end}
+local power=N.power({},nodes,links,true,{},2)
+assert(b.offline and x.offline and grid.net==-2)
+grid.NetActualLoad=-2
+power=N.power(power,nodes,links,true,{},2)
+assert(not b.offline and not x.offline)
+local q={}
+local function noTransfer()error("premature transfer")end
+x.s.items={{id=1}};x.t.empty=true
+assert(R.step(q,x,0,noTransfer)=="moving")
+local finish=q.entries[1].finish
+x.offline=true
+assert(R.step(q,x,.1,noTransfer)=="unpowered")
+assert(R.step(q,x,20,noTransfer)=="unpowered")
+x.offline=false
+assert(R.step(q,x,20.1,noTransfer)=="moving")
+assert(math.abs(q.entries[1].finish-20-finish)<.001)
+N.power(power,{},{})
+assert(grid.net==0)
+print("Power OK: real demand, supply gate, suspended transit, release load")

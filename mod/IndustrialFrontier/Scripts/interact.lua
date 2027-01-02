@@ -1,6 +1,7 @@
 -- Pick the visible swept deck, not the line between the two rack centres.
 -- Ray tests are local and never add colliders or gameplay actors.
 local I={}
+local D=dofile(debug.getinfo(1,"S").source:sub(2):match("(.*[/\\])").."placement.lua")
 local function sub(a,b)return {X=a.X-b.X,Y=a.Y-b.Y,Z=a.Z-b.Z} end
 local function dot(a,b)return a.X*b.X+a.Y*b.Y+a.Z*b.Z end
 local function add(a,b,t)return {X=a.X+b.X*t,Y=a.Y+b.Y*t,Z=a.Z+b.Z*t} end
@@ -62,7 +63,13 @@ function I.reverse(plan,l,P)
     end
     r={a=l.s.pos,b=l.t.pos,tier=l.s.tier}
   end
-  rows[i]={a=r.b,b=r.a,tier=r.tier,sa=r.sb,sb=r.sa}
+  local a,b=l.s.node,l.t.node
+  if a and b then
+    if not D.allows(a,(a.inCount or 0)+1,(a.outCount or 1)-1)
+      or not D.allows(b,(b.inCount or 1)-1,(b.outCount or 0)+1) then return false end
+  end
+  rows[i]={a=r.b,b=r.a,aid=r.bid,bid=r.aid,tier=r.tier,sa=r.sb,sb=r.sa,
+    owner=r.owner and (3-r.owner),slot=r.slot,seen=r.seen}
   return P.commit(plan,rows)
 end
 local function aim(pc)
@@ -73,20 +80,7 @@ local function aim(pc)
 end
 local function locate(u,pc,view,links,A,R)
   if u.open or pc:IsEscapeMenuVisible() or pc:IsHelpMenuVisible() then return end
-  local k=u.kit
-  if pc.Pawn.BackpackRaised then
-    if not k or not k.inBag or not k.actor:IsValid() then return end
-    local item=k.actor
-    local p=add(item:K2_GetActorLocation(),item:GetActorUpVector(),24)
-    local hover=item.TooltipComponent:IsValid() and item.TooltipComponent:GetHasFocus()
-    if not hover then
-      local o,d=aim(pc)
-      if not o then return end
-      local v=sub(p,o)
-      if dot(v,d)<=0 or dot(v,v)-dot(v,d)^2>27^2 then return end
-    end
-    return {key="kit",pos=p,title="МОНТАЖНИК",detail="ИНСТРУМЕНТ КОНВЕЙЕРОВ",action="Открыть меню"}
-  end
+  if pc.Pawn.BackpackRaised then return end
   if not view.spans or not next(view.spans) then return end
   local o,d=aim(pc)
   if not o then return end
@@ -113,28 +107,34 @@ local function locate(u,pc,view,links,A,R)
   local flow=right and (to.X>=from.X and "ВПРАВО" or "ВЛЕВО") or "ПО ЛЕНТЕ"
   if right and math.abs(to.Y-from.Y)>math.abs(to.X-from.X) then flow=to.Y>from.Y and "ВНИЗ" or "ВВЕРХ" end
   local level=R.levels[l.s.tier]
-  return {key=l.key,link=l,pos=p,title="КОНВЕЙЕР  MK."..l.s.tier,
-    detail=("%s   /   %d м/с   /   %.1f м"):format(flow,level.speed,l.len/100),action="Сменить направление"}
+  local output=l.s.node and l.s.node.level==4 and ("  /  ВЫХОД "..l.s.outIndex) or ""
+  return {key=l.key,link=l,pos=p,title="КОНВЕЙЕР"..output,
+    detail=l.offline and "НЕТ ПИТАНИЯ" or ("%s   /   %d м/с   /   %.1f м"):format(flow,level.speed,l.len/100),action="Сменить направление",hold=true}
 end
-function I.update(u,pc,view,links,A,R,plan,P,U,now)
-  local pressed=u.use;u.use=nil
+function I.held(u,key,down,now)
+  if not down then u.press=nil;return false,0 end
+  if not u.press then u.press={key=key,start=now} end
+  local p=u.press
+  if p.done or not key or p.key~=key then p.done=true;return false,0 end
+  local progress=math.min(1,(now-p.start)/.75)
+  if progress>=1 then p.done=true;return true,1 end
+  return false,progress
+end
+function I.update(u,pc,view,links,A,R,plan,P,now)
   local target=locate(u,pc,view,links,A,R)
   u.hover=target
+  u.useKey=u.useKey or {KeyName=FName("F")}
+  local done,progress=I.held(u,target and target.key,pc:IsInputKeyDown(u.useKey),now)
   if not target then return end
-  if target.link and (not plan.write or plan.error) then
-    target.action="Управляет хост";target.locked=true;return
-  end
-  if pressed==target.key and now>=(u.waitF or 0) then
-    u.waitF=now+.65
-    if target.key=="kit" then
-      pc:OnReceiveBackpackToggleInput()
-      U.input(u,"toggle");u.hover=nil
-    elseif I.reverse(plan,target.link,P) then
-      u.toast="Поток развёрнут";u.toastEnd=now+1.25;u.toastPath=target.link.path
+  if not plan.write or plan.error then target.locked=true;return end
+  target.progress=math.floor(progress*10)/10
+  if done then
+    if I.reverse(plan,target.link,P) then
+      u.hover=nil;print("[IF] Conveyor reversed\n")
     else
-      u.toast="Ошибка сохранения";u.toastEnd=now+2;u.toastPath=target.link.path
+      u.denied=now+1.6
     end
   end
-  if target.link and now<(u.toastEnd or 0) and target.link.path==u.toastPath then target.action=u.toast end
+  if now<(u.denied or 0) then target.detail="Проверьте число входов и выходов";target.locked=true end
 end
 return I
